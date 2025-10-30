@@ -7,19 +7,20 @@ use anyhow::Context as _;
 use editor::{EditorSettings, items::entry_git_aware_label_color};
 use file_icons::FileIcons;
 use gpui::{
-    AnyElement, App, Bounds, Context, DispatchPhase, Entity, EventEmitter, FocusHandle, Focusable,
-    InteractiveElement, IntoElement, ObjectFit, ParentElement, Render, ScrollWheelEvent, Styled,
-    Task, WeakEntity, Window, canvas, div, fill, img, opaque_grey, point, px, size,
+    AnyElement, App, Bounds, Context, DispatchPhase, Empty, Entity, EventEmitter, FocusHandle,
+    Focusable, InteractiveElement, IntoElement, ObjectFit, ParentElement, Render, ScrollWheelEvent,
+    Styled, Task, WeakEntity, Window, canvas, div, fill, img, opaque_grey, point, px, size,
 };
 use language::{DiskState, File as _};
 use persistence::IMAGE_VIEWER;
 use project::{ImageItem, Project, ProjectPath, image_store::ImageItemEvent};
 use settings::Settings;
 use theme::{Theme, ThemeSettings};
-use ui::prelude::*;
+use ui::{Tooltip, prelude::*};
 use util::paths::PathExt;
 use workspace::{
-    ItemId, ItemSettings, Pane, ToolbarItemLocation, Workspace, WorkspaceId, delete_unloaded_items,
+    ItemHandle, ItemId, ItemSettings, Pane, ToolbarItemEvent, ToolbarItemLocation, ToolbarItemView,
+    Workspace, WorkspaceId, delete_unloaded_items,
     invalid_item_view::InvalidItemView,
     item::{BreadcrumbText, Item, ProjectItem, SerializableItem, TabContentParams},
 };
@@ -547,6 +548,107 @@ impl Render for ImageView {
                         ),
                 ),
         )
+    }
+}
+
+pub struct ImageViewToolbarItemView {
+    image_view: Option<WeakEntity<ImageView>>,
+}
+
+impl ImageViewToolbarItemView {
+    pub fn new() -> Self {
+        Self { image_view: None }
+    }
+}
+
+impl Render for ImageViewToolbarItemView {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let Some(image_view) = self.image_view.as_ref() else {
+            return Empty.into_any_element();
+        };
+
+        let image_view = image_view.clone();
+
+        h_flex()
+            .gap_2()
+            .child(
+                IconButton::new("zoom_out", IconName::Dash)
+                    .icon_size(IconSize::Small)
+                    .tooltip(Tooltip::text("Zoom Out (Ctrl + Mouse Wheel)"))
+                    .on_click({
+                        let image_view = image_view.clone();
+                        cx.listener(move |_this, _, _window, cx| {
+                            if let Some(view) = image_view.upgrade() {
+                                view.update(cx, |view, cx| {
+                                    let old_zoom = view.zoom;
+                                    view.zoom /= 1.25;
+                                    view.zoom = view.zoom.clamp(0.1, 10.0);
+
+                                    if (old_zoom > 1.0 && view.zoom <= 1.0) || view.zoom == 1.0 {
+                                        view.pan_offset = (0.0, 0.0);
+                                    }
+
+                                    cx.notify();
+                                });
+                            }
+                        })
+                    }),
+            )
+            .child(
+                IconButton::new("zoom_reset", IconName::Maximize)
+                    .icon_size(IconSize::Small)
+                    .tooltip(Tooltip::text("Reset Zoom & Pan"))
+                    .on_click({
+                        let image_view = image_view.clone();
+                        cx.listener(move |_this, _, _window, cx| {
+                            if let Some(view) = image_view.upgrade() {
+                                view.update(cx, |view, cx| {
+                                    view.zoom = 1.0;
+                                    view.pan_offset = (0.0, 0.0);
+                                    cx.notify();
+                                });
+                            }
+                        })
+                    }),
+            )
+            .child(
+                IconButton::new("zoom_in", IconName::Plus)
+                    .icon_size(IconSize::Small)
+                    .tooltip(Tooltip::text("Zoom In (Ctrl + Mouse Wheel)"))
+                    .on_click(cx.listener(move |_this, _, _window, cx| {
+                        if let Some(view) = image_view.upgrade() {
+                            view.update(cx, |view, cx| {
+                                view.zoom *= 1.25;
+                                view.zoom = view.zoom.clamp(0.1, 10.0);
+                                cx.notify();
+                            });
+                        }
+                    })),
+            )
+            .into_any()
+    }
+}
+
+impl EventEmitter<ToolbarItemEvent> for ImageViewToolbarItemView {}
+
+impl ToolbarItemView for ImageViewToolbarItemView {
+    fn set_active_pane_item(
+        &mut self,
+        active_pane_item: Option<&dyn ItemHandle>,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> ToolbarItemLocation {
+        if let Some(item) = active_pane_item
+            && let Some(image_view) = item.downcast::<ImageView>()
+        {
+            self.image_view = Some(image_view.downgrade());
+            cx.notify();
+            return ToolbarItemLocation::PrimaryRight;
+        }
+        if self.image_view.take().is_some() {
+            cx.notify();
+        }
+        ToolbarItemLocation::Hidden
     }
 }
 

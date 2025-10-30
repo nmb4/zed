@@ -33,7 +33,7 @@ use gpui::{
     TitlebarOptions, UpdateGlobal, Window, WindowKind, WindowOptions, actions, image_cache, point,
     px, retain_all,
 };
-use image_viewer::ImageInfo;
+use image_viewer::{ImageInfo, ImageViewToolbarItemView};
 use language::Capability;
 use language_onboarding::BasedPyrightBanner;
 use language_tools::lsp_button::{self, LspButton};
@@ -1072,6 +1072,8 @@ fn initialize_pane(
             toolbar.add_item(acp_tools_item, window, cx);
             let syntax_tree_item = cx.new(|_| language_tools::SyntaxTreeToolbarItemView::new());
             toolbar.add_item(syntax_tree_item, window, cx);
+            let image_view_toolbar = cx.new(|_| ImageViewToolbarItemView::new());
+            toolbar.add_item(image_view_toolbar, window, cx);
             let migration_banner = cx.new(|cx| MigrationBanner::new(workspace, cx));
             toolbar.add_item(migration_banner, window, cx);
             let project_diff_toolbar = cx.new(|cx| ProjectDiffToolbar::new(workspace, cx));
