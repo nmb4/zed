@@ -7,9 +7,9 @@ use anyhow::Context as _;
 use editor::{EditorSettings, items::entry_git_aware_label_color};
 use file_icons::FileIcons;
 use gpui::{
-    AnyElement, App, Bounds, Context, Entity, EventEmitter, FocusHandle, Focusable,
-    InteractiveElement, IntoElement, ObjectFit, ParentElement, Render, Styled, Task, WeakEntity,
-    Window, canvas, div, fill, img, opaque_grey, point, size,
+    AnyElement, App, Bounds, Context, DispatchPhase, Entity, EventEmitter, FocusHandle, Focusable,
+    InteractiveElement, IntoElement, ObjectFit, ParentElement, Render, ScrollWheelEvent, Styled,
+    Task, WeakEntity, Window, canvas, div, fill, img, opaque_grey, point, px, size,
 };
 use language::{DiskState, File as _};
 use persistence::IMAGE_VIEWER;
@@ -31,6 +31,14 @@ pub struct ImageView {
     image_item: Entity<ImageItem>,
     project: Entity<Project>,
     focus_handle: FocusHandle,
+    // zoom level
+    zoom: f32,
+    // pan offset when zoomed (x, y in pixels)
+    pan_offset: (f32, f32),
+    // track drag state for panning
+    is_dragging: bool,
+    drag_start_pos: Option<(f32, f32)>,
+    drag_start_offset: (f32, f32),
 }
 
 impl ImageView {
@@ -54,6 +62,11 @@ impl ImageView {
             image_item,
             project,
             focus_handle: cx.focus_handle(),
+            zoom: 1.0,
+            pan_offset: (0.0, 0.0),
+            is_dragging: false,
+            drag_start_pos: None,
+            drag_start_offset: (0.0, 0.0),
         }
     }
 
@@ -191,6 +204,11 @@ impl Item for ImageView {
             image_item: self.image_item.clone(),
             project: self.project.clone(),
             focus_handle: cx.focus_handle(),
+            zoom: self.zoom,
+            pan_offset: self.pan_offset,
+            is_dragging: false,
+            drag_start_pos: None,
+            drag_start_offset: (0.0, 0.0),
         })))
     }
 
@@ -303,8 +321,142 @@ impl Focusable for ImageView {
 }
 
 impl Render for ImageView {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let image = self.image_item.read(cx).image.clone();
+        let metadata = self.image_item.read(cx).image_metadata;
+        let zoom = self.zoom;
+        let pan_offset = self.pan_offset;
+        let image_view = cx.entity().downgrade();
+        let image_view_scroll = image_view.clone();
+        let image_view_mouse = image_view;
+
+        let scroll_handler =
+            move |bounds: Bounds<gpui::Pixels>, _, window: &mut Window, _cx: &mut App| {
+                window.on_mouse_event(move |event: &ScrollWheelEvent, phase, _window, cx| {
+                    if phase == DispatchPhase::Bubble {
+                        if let Some(view) = image_view_scroll.upgrade() {
+                            let hovered = bounds.contains(&event.position);
+
+                            // Zoom with Ctrl+scroll
+                            if event.modifiers.control && hovered {
+                                view.update(cx, |view, cx| {
+                                    let delta_y: f32 = match event.delta {
+                                        gpui::ScrollDelta::Pixels(pixels) => pixels.y.into(),
+                                        gpui::ScrollDelta::Lines(lines) => lines.y * 20.0,
+                                    };
+
+                                    let old_zoom = view.zoom;
+                                    if delta_y < 0.0 {
+                                        view.zoom *= 1.1;
+                                    } else if delta_y > 0.0 {
+                                        view.zoom /= 1.1;
+                                    }
+                                    view.zoom = view.zoom.clamp(0.1, 10.0);
+
+                                    // Reset pan when zooming out past 1.0x or reaching exactly 1.0x
+                                    if (old_zoom > 1.0 && view.zoom <= 1.0) || view.zoom == 1.0 {
+                                        view.pan_offset = (0.0, 0.0);
+                                    }
+
+                                    cx.notify();
+                                });
+                                cx.stop_propagation();
+                            }
+                            // Pan with two-finger scroll (no modifiers) when zoomed
+                            else if !event.modifiers.control && hovered {
+                                view.update(cx, |view, cx| {
+                                    if view.zoom > 1.0 {
+                                        let (delta_x, delta_y): (f32, f32) = match event.delta {
+                                            gpui::ScrollDelta::Pixels(pixels) => {
+                                                (pixels.x.into(), pixels.y.into())
+                                            }
+                                            gpui::ScrollDelta::Lines(lines) => {
+                                                (lines.x * 20.0, lines.y * 20.0)
+                                            }
+                                        };
+
+                                        // Invert the delta to make scrolling feel natural
+                                        view.pan_offset.0 -= delta_x;
+                                        view.pan_offset.1 -= delta_y;
+
+                                        cx.notify();
+                                        cx.stop_propagation();
+                                    }
+                                });
+                            }
+                        }
+                    }
+                });
+            };
+
+        let mouse_handler = move |bounds: Bounds<gpui::Pixels>,
+                                  _,
+                                  window: &mut Window,
+                                  _cx: &mut App| {
+            let image_view_down = image_view_mouse.clone();
+            let image_view_move = image_view_mouse.clone();
+            let image_view_up = image_view_mouse.clone();
+
+            // Mouse down - start dragging
+            window.on_mouse_event(move |event: &gpui::MouseDownEvent, phase, _window, cx| {
+                if phase == DispatchPhase::Bubble && event.button == gpui::MouseButton::Left {
+                    if let Some(view) = image_view_down.upgrade() {
+                        let hovered = bounds.contains(&event.position);
+                        if hovered {
+                            view.update(cx, |view, cx| {
+                                if view.zoom > 1.0 {
+                                    view.is_dragging = true;
+                                    view.drag_start_pos =
+                                        Some((event.position.x.into(), event.position.y.into()));
+                                    view.drag_start_offset = view.pan_offset;
+                                    cx.notify();
+                                }
+                            });
+                            cx.stop_propagation();
+                        }
+                    }
+                }
+            });
+
+            // Mouse move - update pan offset
+            window.on_mouse_event(move |event: &gpui::MouseMoveEvent, phase, _window, cx| {
+                if phase == DispatchPhase::Bubble {
+                    if let Some(view) = image_view_move.upgrade() {
+                        view.update(cx, |view, cx| {
+                            if view.is_dragging {
+                                if let Some((start_x, start_y)) = view.drag_start_pos {
+                                    let current_x: f32 = event.position.x.into();
+                                    let current_y: f32 = event.position.y.into();
+                                    let delta_x = current_x - start_x;
+                                    let delta_y = current_y - start_y;
+
+                                    view.pan_offset.0 = view.drag_start_offset.0 + delta_x;
+                                    view.pan_offset.1 = view.drag_start_offset.1 + delta_y;
+
+                                    cx.notify();
+                                }
+                            }
+                        });
+                    }
+                }
+            });
+
+            // Mouse up - stop dragging
+            window.on_mouse_event(move |event: &gpui::MouseUpEvent, phase, _window, cx| {
+                if phase == DispatchPhase::Bubble && event.button == gpui::MouseButton::Left {
+                    if let Some(view) = image_view_up.upgrade() {
+                        view.update(cx, |view, cx| {
+                            if view.is_dragging {
+                                view.is_dragging = false;
+                                view.drag_start_pos = None;
+                                cx.notify();
+                            }
+                        });
+                    }
+                }
+            });
+        };
+
         let checkered_background =
             |bounds: Bounds<Pixels>, _, window: &mut Window, _cx: &mut App| {
                 let square_size: f32 = 32.0;
@@ -353,13 +505,25 @@ impl Render for ImageView {
                 .justify_center()
                 .items_center()
                 .w_full()
-                // TODO: In browser based Tailwind & Flex this would be h-screen and we'd use w-full
                 .h_full()
+                .overflow_hidden()
+                .child(canvas(|_, _, _| (), scroll_handler).absolute().size_full())
+                .child(canvas(|_, _, _| (), mouse_handler).absolute().size_full())
                 .child(
                     div()
                         .relative()
-                        .max_w_full()
-                        .max_h_full()
+                        .when(zoom != 1.0, |this| {
+                            this.left(px(pan_offset.0)).top(px(pan_offset.1))
+                        })
+                        .when_some(metadata, |this, meta| {
+                            if zoom != 1.0 {
+                                this.w(px((meta.width as f32 * zoom).round()))
+                                    .h(px((meta.height as f32 * zoom).round()))
+                            } else {
+                                this.max_w_full().max_h_full()
+                            }
+                        })
+                        .when(metadata.is_none(), |this| this.max_w_full().max_h_full())
                         .child(
                             canvas(|_, _, _| (), checkered_background)
                                 .border_2()
@@ -371,9 +535,14 @@ impl Render for ImageView {
                         )
                         .child(
                             img(image)
-                                .object_fit(ObjectFit::ScaleDown)
-                                .max_w_full()
-                                .max_h_full()
+                                .when(zoom == 1.0, |this| {
+                                    this.object_fit(ObjectFit::ScaleDown)
+                                        .max_w_full()
+                                        .max_h_full()
+                                })
+                                .when(zoom != 1.0, |this| {
+                                    this.object_fit(ObjectFit::Fill).size_full()
+                                })
                                 .id("img"),
                         ),
                 ),

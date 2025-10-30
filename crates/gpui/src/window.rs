@@ -3151,9 +3151,11 @@ impl Window {
         data: Arc<RenderImage>,
         frame_index: usize,
         grayscale: bool,
+        _zoom_factor: f32,
     ) -> Result<()> {
         self.invalidator.debug_assert_paint();
 
+        // NOAH: apply zoom scale here somewhere?
         let scale_factor = self.scale_factor();
         let bounds = bounds.scale(scale_factor);
         let params = RenderImageParams {
