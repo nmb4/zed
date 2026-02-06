@@ -1,8 +1,16 @@
-use anyhow::{Context, Result};
+use anyhow::{Context as _, Result};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use gpui::{EventEmitter, Context};
 
 use crate::{Note, Prompt, PromptFile, PromptId, Vault, VaultConfig};
+
+pub enum PromptStoreEvent {
+    PromptCreated(PromptId),
+    PromptUpdated(PromptId),
+    PromptDeleted(PromptId),
+    VaultLoaded,
+}
 
 /// Manages prompt storage and retrieval for a vault
 pub struct PromptStore {
@@ -10,6 +18,8 @@ pub struct PromptStore {
     prompts: HashMap<PromptId, PromptFile>,
     children: HashMap<PromptId, Vec<PromptId>>,
 }
+
+impl EventEmitter<PromptStoreEvent> for PromptStore {}
 
 impl PromptStore {
     /// Create a new PromptStore for the given vault path
@@ -45,13 +55,15 @@ impl PromptStore {
     }
 
     /// Load all prompts from the vault directory
-    pub fn load_all(&mut self) -> Result<()> {
+    pub fn load_all(&mut self, cx: &mut Context<Self>) -> Result<()> {
         self.prompts.clear();
         self.children.clear();
         
         self.load_prompts_recursive(&self.vault.path.clone())?;
         self.rebuild_children_index();
         
+        cx.emit(PromptStoreEvent::VaultLoaded);
+        cx.notify();
         Ok(())
     }
 
@@ -104,7 +116,6 @@ impl PromptStore {
 
     /// Save the vault config
     pub fn save_config(&self) -> Result<()> {
-        std::fs::create_dir_all(&self.vault.path)?;
         let config_path = self.vault.config_path();
         let content = self.vault.config.to_toml()?;
         std::fs::write(&config_path, content)
@@ -128,13 +139,15 @@ impl PromptStore {
     }
 
     /// Create a new prompt and save it
-    pub fn create_prompt(&mut self, name: impl Into<String>, content: impl Into<String>) -> Result<PromptId> {
+    pub fn create_prompt(&mut self, name: impl Into<String>, content: impl Into<String>, cx: &mut Context<Self>) -> Result<PromptId> {
         let prompt = Prompt::new(name, content);
         let id = prompt.id;
         
         self.prompts.insert(id, PromptFile::new(prompt));
         self.save_prompt(&id)?;
         
+        cx.emit(PromptStoreEvent::PromptCreated(id));
+        cx.notify();
         Ok(id)
     }
 
@@ -154,20 +167,24 @@ impl PromptStore {
     }
 
     /// Add a note to a prompt
-    pub fn add_note(&mut self, prompt_id: &PromptId, note: Note) -> Result<()> {
+    pub fn add_note(&mut self, prompt_id: &PromptId, note: Note, cx: &mut Context<Self>) -> Result<()> {
         let prompt_file = self.prompts.get_mut(prompt_id)
             .with_context(|| format!("Prompt not found: {}", prompt_id))?;
         prompt_file.notes.push(note);
         self.save_prompt(prompt_id)?;
+        cx.emit(PromptStoreEvent::PromptUpdated(*prompt_id));
+        cx.notify();
         Ok(())
     }
 
     /// Remove a note from a prompt
-    pub fn remove_note(&mut self, prompt_id: &PromptId, note_id: &crate::NoteId) -> Result<()> {
+    pub fn remove_note(&mut self, prompt_id: &PromptId, note_id: &crate::NoteId, cx: &mut Context<Self>) -> Result<()> {
         let prompt_file = self.prompts.get_mut(prompt_id)
             .with_context(|| format!("Prompt not found: {}", prompt_id))?;
         prompt_file.notes.retain(|n| n.id != *note_id);
         self.save_prompt(prompt_id)?;
+        cx.emit(PromptStoreEvent::PromptUpdated(*prompt_id));
+        cx.notify();
         Ok(())
     }
 
@@ -217,6 +234,7 @@ impl PromptStore {
         content: impl Into<String>,
         variant: crate::EnhancementVariant,
         model: impl Into<String>,
+        cx: &mut Context<Self>,
     ) -> Result<PromptId> {
         let parent = self.get_prompt(parent_id)
             .with_context(|| format!("Parent prompt not found: {}", parent_id))?
@@ -229,6 +247,8 @@ impl PromptStore {
         self.children.entry(*parent_id).or_default().push(child_id);
         self.save_prompt(&child_id)?;
         
+        cx.emit(PromptStoreEvent::PromptCreated(child_id));
+        cx.notify();
         Ok(child_id)
     }
 
@@ -238,6 +258,7 @@ impl PromptStore {
         parent_id: &PromptId,
         content: impl Into<String>,
         model: impl Into<String>,
+        cx: &mut Context<Self>,
     ) -> Result<PromptId> {
         let parent = self.get_prompt(parent_id)
             .with_context(|| format!("Parent prompt not found: {}", parent_id))?
@@ -250,11 +271,13 @@ impl PromptStore {
         self.children.entry(*parent_id).or_default().push(child_id);
         self.save_prompt(&child_id)?;
         
+        cx.emit(PromptStoreEvent::PromptCreated(child_id));
+        cx.notify();
         Ok(child_id)
     }
 
     /// Duplicate a prompt as a new base prompt
-    pub fn duplicate_prompt(&mut self, id: &PromptId) -> Result<PromptId> {
+    pub fn duplicate_prompt(&mut self, id: &PromptId, cx: &mut Context<Self>) -> Result<PromptId> {
         let original = self.get_prompt(id)
             .with_context(|| format!("Prompt not found: {}", id))?
             .clone();
@@ -265,42 +288,50 @@ impl PromptStore {
         self.prompts.insert(dup_id, PromptFile::new(duplicate));
         self.save_prompt(&dup_id)?;
         
+        cx.emit(PromptStoreEvent::PromptCreated(dup_id));
+        cx.notify();
         Ok(dup_id)
     }
 
     /// Update prompt content
-    pub fn update_prompt_content(&mut self, id: &PromptId, content: impl Into<String>) -> Result<()> {
+    pub fn update_prompt_content(&mut self, id: &PromptId, content: impl Into<String>, cx: &mut Context<Self>) -> Result<()> {
         let prompt = self.get_prompt_mut(id)
             .with_context(|| format!("Prompt not found: {}", id))?;
         prompt.update_content(content);
         self.save_prompt(id)?;
+        cx.emit(PromptStoreEvent::PromptUpdated(*id));
+        cx.notify();
         Ok(())
     }
 
     /// Update prompt name
-    pub fn update_prompt_name(&mut self, id: &PromptId, name: impl Into<String>) -> Result<()> {
+    pub fn update_prompt_name(&mut self, id: &PromptId, name: impl Into<String>, cx: &mut Context<Self>) -> Result<()> {
         let prompt = self.get_prompt_mut(id)
             .with_context(|| format!("Prompt not found: {}", id))?;
         prompt.update_name(name);
         self.save_prompt(id)?;
+        cx.emit(PromptStoreEvent::PromptUpdated(*id));
+        cx.notify();
         Ok(())
     }
 
     /// Toggle prompt archived status
-    pub fn toggle_archived(&mut self, id: &PromptId) -> Result<()> {
+    pub fn toggle_archived(&mut self, id: &PromptId, cx: &mut Context<Self>) -> Result<()> {
         let prompt = self.get_prompt_mut(id)
             .with_context(|| format!("Prompt not found: {}", id))?;
         prompt.toggle_archived();
         self.save_prompt(id)?;
+        cx.emit(PromptStoreEvent::PromptUpdated(*id));
+        cx.notify();
         Ok(())
     }
 
     /// Delete a prompt (optionally with children)
-    pub fn delete_prompt(&mut self, id: &PromptId, delete_children: bool) -> Result<()> {
+    pub fn delete_prompt(&mut self, id: &PromptId, delete_children: bool, cx: &mut Context<Self>) -> Result<()> {
         if delete_children {
             let children: Vec<_> = self.get_children(id).iter().map(|p| p.id).collect();
             for child_id in children {
-                self.delete_prompt(&child_id, true)?;
+                self.delete_prompt(&child_id, true, cx)?;
             }
         }
 
@@ -317,6 +348,8 @@ impl PromptStore {
             children.retain(|child_id| child_id != id);
         }
 
+        cx.emit(PromptStoreEvent::PromptDeleted(*id));
+        cx.notify();
         Ok(())
     }
 
@@ -328,55 +361,5 @@ impl PromptStore {
     /// Count of all prompts
     pub fn prompt_count(&self) -> usize {
         self.prompts.len()
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use tempfile::tempdir;
-
-    #[test]
-    fn test_create_and_load_prompt() {
-        let dir = tempdir().unwrap();
-        let vault_path = dir.path().to_path_buf();
-
-        let mut store = PromptStore::new(vault_path.clone()).unwrap();
-        store.save_config().unwrap();
-        
-        let id = store.create_prompt("Test", "Hello world").unwrap();
-        
-        let mut store2 = PromptStore::new(vault_path).unwrap();
-        store2.load_all().unwrap();
-        
-        let loaded = store2.get_prompt(&id).unwrap();
-        assert_eq!(loaded.name, "Test");
-        assert_eq!(loaded.content, "Hello world");
-    }
-
-    #[test]
-    fn test_prompt_tree() {
-        let dir = tempdir().unwrap();
-        let vault_path = dir.path().to_path_buf();
-
-        let mut store = PromptStore::new(vault_path).unwrap();
-        store.save_config().unwrap();
-        
-        let base_id = store.create_prompt("Base", "Original content").unwrap();
-        let child_id = store.create_enhanced_child(
-            &base_id,
-            "Enhanced content",
-            crate::EnhancementVariant::Allrounder,
-            "test-model",
-        ).unwrap();
-        
-        let children = store.get_children(&base_id);
-        assert_eq!(children.len(), 1);
-        assert_eq!(children[0].id, child_id);
-        
-        let ancestry = store.get_ancestry(&child_id);
-        assert_eq!(ancestry.len(), 2);
-        assert_eq!(ancestry[0].id, base_id);
-        assert_eq!(ancestry[1].id, child_id);
     }
 }

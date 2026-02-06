@@ -1,4 +1,3 @@
-use std::sync::Arc;
 use anyhow::Result;
 use gpui::{
     actions, Action, App, AsyncWindowContext, Context, Entity, EventEmitter, FocusHandle, Focusable,
@@ -9,6 +8,7 @@ use ui::prelude::*;
 use ui::{ListItem, Button, IconButton};
 use workspace::dock::{DockPosition, Panel, PanelEvent};
 use workspace::Workspace;
+use util::ResultExt;
 
 actions!(prompt_panel, [ToggleFocus]);
 
@@ -23,7 +23,7 @@ pub fn init(cx: &mut App) {
 
 pub struct PromptPanel {
     workspace: WeakEntity<Workspace>,
-    prompt_store: Option<Arc<PromptStore>>,
+    prompt_store: Option<Entity<PromptStore>>,
     focus_handle: FocusHandle,
     selected_prompt_id: Option<PromptId>,
     width: Option<Pixels>,
@@ -38,22 +38,37 @@ impl PromptPanel {
         let weak_workspace = cx.entity().downgrade();
         let project = workspace.project().read(cx);
         
-        // Try to find a vault in the worktrees
-        let mut prompt_store = None;
-        for worktree in project.visible_worktrees(cx) {
-            let worktree = worktree.read(cx);
-            let abs_path = worktree.abs_path();
-            if prompt_studio::is_vault_directory(&abs_path) {
-                if let Ok(mut store) = PromptStore::new(abs_path.to_path_buf()) {
-                    if store.load_all().is_ok() {
-                        prompt_store = Some(Arc::new(store));
-                        break;
-                    }
+        let vault_paths: Vec<_> = project.visible_worktrees(cx)
+            .filter_map(|wt| {
+                let wt = wt.read(cx);
+                let abs_path = wt.abs_path();
+                if prompt_studio::is_vault_directory(&abs_path) {
+                    Some(abs_path.to_path_buf())
+                } else {
+                    None
                 }
+            })
+            .collect();
+
+        let mut prompt_store = None;
+        if let Some(path) = vault_paths.first() {
+            if let Ok(store) = PromptStore::new(path.clone()) {
+                let store_entity = cx.new(|_cx| store);
+                store_entity.update(cx, |store, cx| {
+                    store.load_all(cx).log_err();
+                });
+                prompt_store = Some(store_entity);
             }
         }
 
+        let prompt_store_clone = prompt_store.clone();
         cx.new(|cx| {
+            if let Some(store) = prompt_store_clone {
+                cx.subscribe(&store, |_this, _store, _event, cx| {
+                    cx.notify();
+                }).detach();
+            }
+
             Self {
                 workspace: weak_workspace,
                 prompt_store,
@@ -79,14 +94,22 @@ impl PromptPanel {
         let Some(worktree) = project.visible_worktrees(cx).next() else { return };
         let worktree = worktree.read(cx);
         let abs_path = worktree.abs_path();
+        let root_name = worktree.root_name_str().to_string();
         
-        match prompt_studio::init_vault(&abs_path, worktree.root_name_str()) {
+        match prompt_studio::init_vault(&abs_path, root_name) {
             Ok(_) => {
-                if let Ok(mut store) = PromptStore::new(abs_path.to_path_buf()) {
-                    if store.load_all().is_ok() {
-                        self.prompt_store = Some(Arc::new(store));
+                if let Ok(store) = PromptStore::new(abs_path.to_path_buf()) {
+                    let store_entity = cx.new(|_cx| store);
+                    store_entity.update(cx, |store, cx| {
+                        store.load_all(cx).log_err();
+                    });
+                    
+                    cx.subscribe(&store_entity, |_this, _store, _event, cx| {
                         cx.notify();
-                    }
+                    }).detach();
+                    
+                    self.prompt_store = Some(store_entity);
+                    cx.notify();
                 }
             }
             Err(e) => {
@@ -100,7 +123,7 @@ impl PromptPanel {
         let is_selected = self.selected_prompt_id == Some(prompt_id);
         
         let children = self.prompt_store.as_ref()
-            .map(|s| s.get_children(&prompt_id))
+            .map(|s| s.read(cx).get_children(&prompt_id).into_iter().cloned().collect::<Vec<_>>())
             .unwrap_or_default();
             
         let has_children = !children.is_empty();
@@ -134,7 +157,7 @@ impl PromptPanel {
                     }))
             )
             .children(children.into_iter().map(|child| {
-                self.render_prompt(child, depth + 1, cx)
+                self.render_prompt(&child, depth + 1, cx)
             }))
             .into_any_element()
     }
@@ -197,8 +220,12 @@ impl Focusable for PromptPanel {
 
 impl Render for PromptPanel {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let prompt_store = self.prompt_store.clone();
-        
+        let root_prompts = self.prompt_store.as_ref()
+            .map(|s| s.read(cx).root_prompts().into_iter().cloned().collect::<Vec<_>>())
+            .unwrap_or_default();
+            
+        let prompt_store_exists = self.prompt_store.is_some();
+
         v_flex()
             .size_full()
             .bg(cx.theme().colors().panel_background)
@@ -217,13 +244,12 @@ impl Render for PromptPanel {
             .child(
                 div()
                     .flex_grow()
-                    .when_some(prompt_store, |this, store| {
-                        let root_prompts = store.root_prompts();
+                    .when(prompt_store_exists, |this| {
                         this.children(root_prompts.into_iter().map(|prompt| {
-                            self.render_prompt(prompt, 0, cx)
+                            self.render_prompt(&prompt, 0, cx)
                         }))
                     })
-                    .when(self.prompt_store.is_none(), |this| {
+                    .when(!prompt_store_exists, |this| {
                         this.p_4().child(
                             v_flex()
                                 .gap_2()

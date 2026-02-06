@@ -1,10 +1,9 @@
-use std::sync::Arc;
 use anyhow::Result;
 use gpui::{
     actions, Action, App, AsyncWindowContext, Context, Entity, EventEmitter, FocusHandle, Focusable,
     Render, WeakEntity, Window, Pixels, px,
 };
-use prompt_studio::{PromptId, PromptStore};
+use prompt_studio::{PromptId, PromptStore, PromptStoreEvent};
 use ui::prelude::*;
 use workspace::dock::{DockPosition, Panel, PanelEvent};
 use workspace::Workspace;
@@ -24,7 +23,7 @@ pub struct PromptNotesPanel {
     workspace: WeakEntity<Workspace>,
     focus_handle: FocusHandle,
     active_prompt_id: Option<PromptId>,
-    prompt_store: Option<Arc<PromptStore>>,
+    prompt_store: Option<Entity<PromptStore>>,
     width: Option<Pixels>,
 }
 
@@ -66,6 +65,15 @@ impl PromptNotesPanel {
                     let prompt_editor = prompt_editor.read(cx);
                     self.active_prompt_id = Some(prompt_editor.prompt_id());
                     self.prompt_store = Some(prompt_editor.prompt_store().clone());
+                    
+                    cx.subscribe(self.prompt_store.as_ref().unwrap(), |this, _store, event, cx| {
+                        if let PromptStoreEvent::PromptUpdated(id) = event {
+                            if Some(*id) == this.active_prompt_id {
+                                cx.notify();
+                            }
+                        }
+                    }).detach();
+
                     cx.notify();
                     return;
                 }
@@ -136,7 +144,8 @@ impl Focusable for PromptNotesPanel {
 impl Render for PromptNotesPanel {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let notes = self.active_prompt_id
-            .and_then(|id| self.prompt_store.as_ref().and_then(|s| s.get_notes(&id)))
+            .zip(self.prompt_store.as_ref())
+            .and_then(|(id, store)| store.read(cx).get_notes(&id))
             .unwrap_or(&[]);
 
         v_flex()

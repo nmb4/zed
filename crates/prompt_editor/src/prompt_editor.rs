@@ -1,9 +1,8 @@
-use std::sync::Arc;
 use gpui::{
     App, Context, Entity, EventEmitter, FocusHandle, Focusable, Render, Window,
     SharedString,
 };
-use prompt_studio::{PromptId, PromptStore};
+use prompt_studio::{PromptId, PromptStore, LlmService, EnhancementVariant, PromptStoreEvent};
 use ui::prelude::*;
 use workspace::Item;
 use editor::Editor;
@@ -11,31 +10,41 @@ use language::Buffer;
 
 pub struct PromptEditor {
     prompt_id: PromptId,
-    prompt_store: Arc<PromptStore>,
+    prompt_store: Entity<PromptStore>,
     editor: Entity<Editor>,
+    buffer: Entity<Buffer>,
 }
 
 impl PromptEditor {
     pub fn new(
         prompt_id: PromptId,
-        prompt_store: Arc<PromptStore>,
+        prompt_store: Entity<PromptStore>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let prompt = prompt_store.get_prompt(&prompt_id).cloned().expect("Prompt not found");
+        let prompt = prompt_store.read(cx).get_prompt(&prompt_id).cloned().expect("Prompt not found");
         
         let buffer = cx.new(|cx| {
             Buffer::local(prompt.content, cx)
         });
 
         let editor = cx.new(|cx| {
-            Editor::for_buffer(buffer, None, window, cx)
+            Editor::for_buffer(buffer.clone(), None, window, cx)
         });
+
+        cx.subscribe(&prompt_store, |this, _store, event, cx| {
+            if let PromptStoreEvent::PromptUpdated(id) = event {
+                if *id == this.prompt_id {
+                    this.sync_from_store(cx);
+                }
+            }
+        }).detach();
 
         Self {
             prompt_id,
             prompt_store,
             editor,
+            buffer,
         }
     }
 
@@ -43,8 +52,66 @@ impl PromptEditor {
         self.prompt_id
     }
 
-    pub fn prompt_store(&self) -> &Arc<PromptStore> {
+    pub fn prompt_store(&self) -> &Entity<PromptStore> {
         &self.prompt_store
+    }
+
+    fn sync_from_store(&mut self, cx: &mut Context<Self>) {
+        let prompt = self.prompt_store.read(cx).get_prompt(&self.prompt_id).cloned().expect("Prompt not found");
+        self.buffer.update(cx, |buffer, cx| {
+            if buffer.text() != prompt.content {
+                buffer.set_text(prompt.content, cx);
+            }
+        });
+    }
+
+    fn enhance(&mut self, variant: EnhancementVariant, cx: &mut App) {
+        let prompt = self.prompt_store.read(cx).get_prompt(&self.prompt_id).cloned().expect("Prompt not found");
+        let task = LlmService::enhance_prompt(&prompt, variant, cx);
+        
+        let prompt_store = self.prompt_store.clone();
+        let parent_id = self.prompt_id;
+        
+        cx.spawn(async move |cx| {
+            let result = task.await?;
+            prompt_store.update(cx, |store, cx| {
+                store.create_enhanced_child(&parent_id, result, variant, "default-model", cx)
+            })?;
+            anyhow::Ok(())
+        }).detach_and_log_err(cx);
+    }
+
+    fn evolve(&mut self, cx: &mut App) {
+        let prompt = self.prompt_store.read(cx).get_prompt(&self.prompt_id).cloned().expect("Prompt not found");
+        let notes = self.prompt_store.read(cx).get_notes(&self.prompt_id).map(|n| n.to_vec()).unwrap_or_default();
+        
+        if notes.is_empty() {
+            return;
+        }
+        
+        let task = LlmService::evolve_prompt(&prompt, &notes, cx);
+        
+        let prompt_store = self.prompt_store.clone();
+        let parent_id = self.prompt_id;
+        
+        cx.spawn(async move |cx| {
+            let result = task.await?;
+            prompt_store.update(cx, |store, cx| {
+                store.create_evolved_child(&parent_id, result, "default-model", cx)
+            })?;
+            anyhow::Ok(())
+        }).detach_and_log_err(cx);
+    }
+
+    fn discuss(&mut self, cx: &mut App) {
+        let prompt = self.prompt_store.read(cx).get_prompt(&self.prompt_id).cloned().expect("Prompt not found");
+        let task = LlmService::discuss_prompt(&prompt, cx);
+        
+        cx.spawn(async move |_cx| {
+            let result = task.await?;
+            println!("Discussion result: {}", result);
+            anyhow::Ok(())
+        }).detach_and_log_err(cx);
     }
 }
 
@@ -59,8 +126,8 @@ impl Focusable for PromptEditor {
 impl Item for PromptEditor {
     type Event = workspace::pane::Event;
 
-    fn tab_content_text(&self, _detail: usize, _cx: &App) -> SharedString {
-        let prompt = self.prompt_store.get_prompt(&self.prompt_id).expect("Prompt not found");
+    fn tab_content_text(&self, _detail: usize, cx: &App) -> SharedString {
+        let prompt = self.prompt_store.read(cx).get_prompt(&self.prompt_id).expect("Prompt not found");
         prompt.name.clone().into()
     }
 
@@ -82,7 +149,7 @@ impl Item for PromptEditor {
 
 impl Render for PromptEditor {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let prompt = self.prompt_store.get_prompt(&self.prompt_id).cloned().expect("Prompt not found");
+        let prompt = self.prompt_store.read(cx).get_prompt(&self.prompt_id).cloned().expect("Prompt not found");
 
         v_flex()
             .size_full()
@@ -101,9 +168,24 @@ impl Render for PromptEditor {
                     .child(
                         h_flex()
                             .gap_2()
-                            .child(Button::new("enhance", "Enhance"))
-                            .child(Button::new("evolve", "Evolve"))
-                            .child(Button::new("discuss", "Discuss"))
+                            .child(
+                                Button::new("enhance", "Enhance")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.enhance(EnhancementVariant::Allrounder, cx);
+                                    }))
+                            )
+                            .child(
+                                Button::new("evolve", "Evolve")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.evolve(cx);
+                                    }))
+                            )
+                            .child(
+                                Button::new("discuss", "Discuss")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.discuss(cx);
+                                    }))
+                            )
                     )
             )
             .child(
