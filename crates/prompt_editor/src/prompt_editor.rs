@@ -7,6 +7,7 @@ use ui::prelude::*;
 use workspace::{Item, Workspace};
 use editor::Editor;
 use language::Buffer;
+use util::ResultExt;
 
 pub struct PromptEditor {
     workspace: WeakEntity<Workspace>,
@@ -14,6 +15,7 @@ pub struct PromptEditor {
     prompt_store: Entity<PromptStore>,
     editor: Entity<Editor>,
     buffer: Entity<Buffer>,
+    use_memory: bool,
 }
 
 impl PromptEditor {
@@ -48,6 +50,7 @@ impl PromptEditor {
             prompt_store,
             editor,
             buffer,
+            use_memory: true,
         }
     }
 
@@ -57,6 +60,11 @@ impl PromptEditor {
 
     pub fn prompt_store(&self) -> &Entity<PromptStore> {
         &self.prompt_store
+    }
+
+    fn toggle_memory(&mut self, cx: &mut Context<Self>) {
+        self.use_memory = !self.use_memory;
+        cx.notify();
     }
 
     fn sync_from_store(&mut self, cx: &mut Context<Self>) {
@@ -114,7 +122,7 @@ impl PromptEditor {
         let workspace = self.workspace.clone();
         let prompt_store = self.prompt_store.clone();
         
-        cx.spawn(async move |mut cx| {
+        cx.spawn(async move |cx| {
             let result = task.await?;
             if let Ok(discussion_result) = serde_json::from_str::<prompt_studio::DiscussionResult>(&result) {
                 workspace.update(cx, |workspace, cx| {
@@ -166,6 +174,7 @@ impl Item for PromptEditor {
 impl Render for PromptEditor {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let prompt = self.prompt_store.read(cx).get_prompt(&self.prompt_id).cloned().expect("Prompt not found");
+        let this = cx.entity().downgrade();
 
         v_flex()
             .size_full()
@@ -185,10 +194,36 @@ impl Render for PromptEditor {
                         h_flex()
                             .gap_2()
                             .child(
-                                Button::new("enhance", "Enhance")
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.enhance(EnhancementVariant::Allrounder, cx);
-                                    }))
+                                h_flex()
+                                    .gap_1()
+                                    .child(Label::new("Memory").size(LabelSize::XSmall))
+                                    .child(
+                                        ui::Checkbox::new("memory-toggle", self.use_memory.into())
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.toggle_memory(cx);
+                                            }))
+                                    )
+                            )
+                            .child(
+                                ui::PopoverMenu::new("enhance-menu")
+                                    .trigger(Button::new("enhance", "Enhance"))
+                                    .menu(move |window, cx| {
+                                        let this = this.clone();
+                                        Some(ui::ContextMenu::build(window, cx, move |menu, _window, _cx| {
+                                            let this_1 = this.clone();
+                                            let this_2 = this.clone();
+                                            let this_3 = this.clone();
+                                            menu.entry("Allrounder", None, move |_, cx| {
+                                                this_1.update(cx, |this: &mut Self, cx| this.enhance(EnhancementVariant::Allrounder, cx)).log_err();
+                                            })
+                                            .entry("Destructure & Recompile", None, move |_, cx| {
+                                                this_2.update(cx, |this: &mut Self, cx| this.enhance(EnhancementVariant::DestructureRecompile, cx)).log_err();
+                                            })
+                                            .entry("Creative", None, move |_, cx| {
+                                                this_3.update(cx, |this: &mut Self, cx| this.enhance(EnhancementVariant::Creative, cx)).log_err();
+                                            })
+                                        }))
+                                    })
                             )
                             .child(
                                 Button::new("evolve", "Evolve")

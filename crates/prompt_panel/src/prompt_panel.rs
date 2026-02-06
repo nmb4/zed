@@ -3,7 +3,7 @@ use gpui::{
     actions, Action, App, AsyncWindowContext, Context, Entity, EventEmitter, FocusHandle, Focusable,
     Render, WeakEntity, Window, Pixels, px, AnyElement,
 };
-use prompt_studio::{PromptId, PromptStore, Prompt};
+use prompt_studio::{PromptId, PromptStore, Prompt, MemoryService};
 use ui::prelude::*;
 use ui::{ListItem, Button, IconButton};
 use workspace::dock::{DockPosition, Panel, PanelEvent};
@@ -24,6 +24,7 @@ pub fn init(cx: &mut App) {
 pub struct PromptPanel {
     workspace: WeakEntity<Workspace>,
     prompt_store: Option<Entity<PromptStore>>,
+    _memory_service: Option<Entity<MemoryService>>,
     focus_handle: FocusHandle,
     selected_prompt_id: Option<PromptId>,
     width: Option<Pixels>,
@@ -51,12 +52,15 @@ impl PromptPanel {
             .collect();
 
         let mut prompt_store = None;
+        let mut memory_service = None;
         if let Some(path) = vault_paths.first() {
             if let Ok(store) = PromptStore::new(path.clone()) {
                 let store_entity = cx.new(|_cx| store);
                 store_entity.update(cx, |store, cx| {
                     store.load_all(cx).log_err();
                 });
+                
+                memory_service = Some(MemoryService::init(store_entity.clone(), cx));
                 prompt_store = Some(store_entity);
             }
         }
@@ -72,6 +76,7 @@ impl PromptPanel {
             Self {
                 workspace: weak_workspace,
                 prompt_store,
+                _memory_service: memory_service,
                 focus_handle: cx.focus_handle(),
                 selected_prompt_id: None,
                 width: None,
@@ -104,11 +109,14 @@ impl PromptPanel {
                         store.load_all(cx).log_err();
                     });
                     
+                    let memory_service = MemoryService::init(store_entity.clone(), cx);
+                    
                     cx.subscribe(&store_entity, |_this, _store, _event, cx| {
                         cx.notify();
                     }).detach();
                     
                     self.prompt_store = Some(store_entity);
+                    self._memory_service = Some(memory_service);
                     cx.notify();
                 }
             }
