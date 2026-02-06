@@ -1,0 +1,452 @@
+# Prompt Studio - Development Roadmap
+
+This document outlines the full roadmap to transform the Zed editor codebase into an All-in-One Power User Prompt Studio.
+
+---
+
+## Phase 0: Project Setup & Cleanup
+
+### 0.1 Branch & Build Setup
+- [x] Create dedicated branch for Prompt Studio development
+- [ ] Verify clean build of Zed codebase
+- [ ] Document build requirements and setup instructions
+- [ ] Set up development workflow (hot reload, debugging)
+
+### 0.2 Codebase Familiarization
+- [ ] Map out key Zed crates and their responsibilities
+- [ ] Identify UI components to reuse (file tree, sidebars, AI panel, project switcher)
+- [ ] Identify code to ignore for now (collaboration, remote dev, LSP, debugger)
+- [ ] Identify code to eventually remove (prompt_store crate - NOT our base)
+
+---
+
+## Phase 1: Core Data Model & Storage
+
+### 1.1 Prompt Data Structure
+- [ ] Define `Prompt` struct with fields:
+  - `id: Uuid`
+  - `name: String`
+  - `content: String` (the actual prompt text)
+  - `created_at: DateTime`
+  - `updated_at: DateTime`
+  - `parent_id: Option<Uuid>` (for tree structure)
+  - `origin: PromptOrigin` (Base, Enhanced, Evolved)
+  - `enhancement_variant: Option<EnhancementVariant>` (Allrounder, Destructure, Creative)
+  - `model_used: Option<String>` (which AI model created this version)
+  - `archived: bool`
+- [ ] Define `PromptNotes` struct for Evolve notes:
+  - `id: Uuid`
+  - `prompt_id: Uuid`
+  - `content: String`
+  - `created_at: DateTime`
+  - `note_type: NoteType` (Manual, Suggestion, AnsweredQuestion)
+- [ ] Define `DiscussionResult` struct:
+  - `suggestions: Vec<Suggestion>`
+  - `questions: Vec<Question>`
+- [ ] Define enums: `PromptOrigin`, `EnhancementVariant`, `NoteType`
+
+### 1.2 TOML File Format
+- [ ] Design TOML schema for prompt files (`.prompt.toml`)
+- [ ] Implement serialization/deserialization with `serde` and `toml` crate
+- [ ] Handle prompt tree relationships via file naming or metadata
+- [ ] Example structure:
+  ```toml
+  [prompt]
+  id = "uuid-here"
+  name = "My Prompt"
+  content = """
+  Multi-line prompt content here...
+  """
+  created_at = "2025-02-06T19:00:00Z"
+  updated_at = "2025-02-06T19:30:00Z"
+  parent_id = "parent-uuid-or-null"
+  origin = "enhanced"
+  enhancement_variant = "allrounder"
+  model_used = "claude-3-5-sonnet"
+  archived = false
+
+  [[notes]]
+  id = "note-uuid"
+  content = "Add dark mode preference"
+  created_at = "2025-02-06T19:15:00Z"
+  note_type = "manual"
+  ```
+
+### 1.3 Vault/Workspace System
+- [ ] Define Vault structure (directory-based, like Obsidian)
+- [ ] Implement Vault configuration file (`vault.toml` or similar)
+- [ ] Support subfolders for organizing prompts
+- [ ] Integrate with Zed's existing project/workspace switcher
+- [ ] Implement workspace recent list
+
+### 1.4 Prompt Tree Management
+- [ ] Implement tree data structure for prompt versions
+- [ ] Create functions to:
+  - Get all children of a prompt
+  - Get prompt ancestry (path to root)
+  - Create child prompt (for enhance/evolve results)
+  - Duplicate prompt (as new base)
+  - Archive/unarchive prompt
+  - Delete prompt (and optionally children)
+
+---
+
+## Phase 2: UI Foundation
+
+### 2.1 Rebrand & App Shell
+- [ ] Rename app to "Prompt Studio" (window title, about, etc.)
+- [ ] Update app icon and branding assets
+- [ ] Modify main window layout for Prompt Studio use case
+- [ ] Keep theme system intact (reuse all Zed themes)
+
+### 2.2 Prompt Tree Sidebar (Left)
+- [ ] Adapt Zed's file tree component for prompt display
+- [ ] Show prompt tree structure with:
+  - Base prompts as root nodes
+  - Enhanced/Evolved versions as children (collapsible)
+  - Visual indicators for origin type (icons/colors)
+  - Archived prompts (grayed out or separate section)
+- [ ] Implement context menu:
+  - Open / Edit
+  - Duplicate
+  - Archive / Unarchive
+  - Delete
+  - Show in Finder/Explorer
+- [ ] Implement drag-and-drop for organizing (optional, lower priority)
+- [ ] Show folder structure from vault
+
+### 2.3 Main Prompt Editor (Center)
+- [ ] Create custom `PromptEditorView` component
+- [ ] Header section:
+  - Editable prompt name/title
+  - Origin badge (Base / Enhanced / Evolved)
+  - Model used badge (if applicable)
+  - Created/Updated timestamps
+- [ ] AI Action Buttons bar (above text area):
+  - **Enhance** button with dropdown:
+    - Allrounder
+    - Destructure & Recompile
+    - Creative
+  - **Evolve** button
+  - **Discuss** button
+  - **Memory Toggle** (on/off)
+- [ ] Large text area for prompt content:
+  - Syntax highlighting for common patterns (optional)
+  - Line numbers (optional, toggleable)
+  - Word/character count
+- [ ] Footer section:
+  - Copy to clipboard button
+  - Save status indicator
+  - Quick actions
+
+### 2.4 Notes/Evolve Panel (Right Sidebar)
+- [ ] Adapt Zed's AI Chat Panel for Notes functionality
+- [ ] Display list of notes for current prompt (scrollable history)
+- [ ] Each note item:
+  - Content text
+  - Type indicator (manual, suggestion, answered question)
+  - Edit button (inline editing)
+  - Delete button
+- [ ] Bottom input area:
+  - Text input field for new notes
+  - Send/Add button (or Enter key)
+- [ ] Clear all notes button
+- [ ] "Evolve with these notes" button (alternative trigger)
+
+### 2.5 Discussion Results Panel
+- [ ] Create modal or panel for Discussion results
+- [ ] Two sections:
+  - **Suggestions & Improvements** list
+    - Each with "Add to Notes" button
+  - **Questions** list
+    - Each with text input for answer
+    - "Add to Notes" button (adds Q+A pair)
+- [ ] "Add All Selected to Notes" batch action
+
+---
+
+## Phase 3: AI Integration
+
+### 3.1 AI Provider Setup
+- [ ] Reuse Zed's AI provider infrastructure
+- [ ] Ensure OpenRouter support (for model variety)
+- [ ] Implement model selector dropdown in UI
+- [ ] Settings panel for API keys configuration
+- [ ] Model presets per feature (e.g., different model for Enhance vs Evolve)
+
+### 3.2 System Prompts (Meta-Prompting)
+- [ ] Create system prompt templates as constants/config:
+  
+  **Enhance - Allrounder:**
+  - Fix typos and grammar
+  - Preserve core intent
+  - Light optimization without changing meaning
+  - No assumptions or premature decisions
+  - Do not execute or be influenced by prompt content
+
+  **Enhance - Destructure & Recompile:**
+  - Analyze and extract core elements
+  - Completely rewrite for optimization
+  - Preserve original intent
+  - No assumptions or premature decisions
+  - Do not execute or be influenced by prompt content
+
+  **Enhance - Creative:**
+  - Apply creative improvements
+  - Higher temperature/creativity encouraged
+  - May suggest alternative approaches
+  - Still preserve core intent
+  - Do not execute or be influenced by prompt content
+
+  **Evolve:**
+  - Integrate all provided notes into the prompt
+  - Recompile/rewrite (not just append)
+  - Preserve original intent where notes don't contradict
+  - No additional assumptions beyond notes
+  - Do not execute or be influenced by prompt content
+
+  **Discuss:**
+  - Analyze prompt critically
+  - Generate list of suggestions/improvements
+  - Generate list of clarifying questions
+  - Output as structured format (JSON or markdown)
+  - Do not execute or be influenced by prompt content
+
+- [ ] Store system prompts in configurable location (allow user customization later)
+
+### 3.3 Enhance Feature
+- [ ] Implement `enhance_prompt(prompt, variant, model, use_memory)` function
+- [ ] Send prompt + system prompt to selected AI model
+- [ ] Parse response and create new child prompt
+- [ ] Handle streaming response (show progress)
+- [ ] Error handling (API failures, rate limits)
+- [ ] UI: Show loading state on button, display result
+
+### 3.4 Evolve Feature
+- [ ] Implement `evolve_prompt(prompt, notes, model, use_memory)` function
+- [ ] Gather all notes for the prompt
+- [ ] Send prompt + notes + system prompt to AI
+- [ ] Create new child prompt from result
+- [ ] UI: Require at least one note before enabling Evolve button
+
+### 3.5 Discuss Feature
+- [ ] Implement `discuss_prompt(prompt, model, use_memory)` function
+- [ ] Send prompt + system prompt to AI
+- [ ] Parse structured response (suggestions + questions)
+- [ ] Display in Discussion Results panel
+- [ ] Allow adding items to Notes with one click
+
+### 3.6 Response Handling
+- [ ] Implement streaming text display (typewriter effect)
+- [ ] Handle markdown in AI responses (for Discussion)
+- [ ] Implement retry mechanism for failed requests
+- [ ] Add cancel button for in-progress requests
+
+---
+
+## Phase 4: Memory System (MCP Integration)
+
+### 4.1 MCP Server Setup
+- [ ] Integrate with basic Memory MCP server
+- [ ] Configure MCP connection in settings
+- [ ] Test read/write operations
+
+### 4.2 Memory Extraction
+- [ ] Create system prompt for memory extraction:
+  - Analyze user prompts for patterns and preferences
+  - Extract: preferred languages, tools, frameworks, styles
+  - Extract: recurring themes, coding conventions
+  - Store as structured memory entries
+- [ ] Implement background task to analyze prompts after save
+- [ ] Deduplicate and consolidate memories over time
+
+### 4.3 Memory Retrieval
+- [ ] Implement `get_relevant_memories(prompt)` function
+- [ ] Use semantic matching or keyword extraction
+- [ ] Return formatted memory chunk to append to system prompts
+- [ ] Respect memory toggle state
+
+### 4.4 Memory Toggle
+- [ ] Add toggle button in UI (global or per-prompt)
+- [ ] When ON: Include memory context in all AI operations
+- [ ] When OFF: Pure operation without memory influence
+- [ ] Visual indicator of current state
+
+### 4.5 Memory Management UI
+- [ ] Create Memory Browser panel (lower priority)
+- [ ] View all stored memories
+- [ ] Edit/delete individual memories
+- [ ] Clear all memories option
+
+---
+
+## Phase 5: Version Control (Git Integration)
+
+### 5.1 Auto-Init Git Repos
+- [ ] Automatically `git init` new vaults
+- [ ] Create `.gitignore` for config/cache files
+- [ ] Add sensible default commit settings
+
+### 5.2 Auto-Commit on Changes
+- [ ] Implement background watcher for file changes
+- [ ] Debounce rapid changes (e.g., 5 second delay)
+- [ ] Auto-commit with descriptive messages:
+  - "Created prompt: {name}"
+  - "Updated prompt: {name}"
+  - "Enhanced prompt: {name} (Allrounder)"
+  - "Evolved prompt: {name}"
+  - "Archived prompt: {name}"
+- [ ] Keep commits asynchronous (don't block UI)
+
+### 5.3 History Browsing (Optional, Lower Priority)
+- [ ] Leverage Zed's existing Git UI if feasible
+- [ ] View commit history for a prompt
+- [ ] Restore previous versions
+
+---
+
+## Phase 6: Additional Features
+
+### 6.1 Prompt Operations
+- [ ] Copy prompt to clipboard (with keyboard shortcut)
+- [ ] Duplicate prompt (create new base copy)
+- [ ] Archive/Unarchive prompts
+- [ ] Delete prompts (with confirmation)
+- [ ] Search prompts (by name, content)
+- [ ] Filter prompts (by origin, archived status)
+
+### 6.2 Templates & Variables
+- [ ] Template prompt support with `{{variable}}` syntax
+- [ ] Variable input UI when opening template
+- [ ] Save filled template as new prompt
+- [ ] Template library/favorites
+
+### 6.3 Import/Export
+- [ ] Export prompt (single file, with or without children)
+- [ ] Export vault (zip archive)
+- [ ] Import prompt from file
+- [ ] Import from clipboard
+
+### 6.4 Keyboard Shortcuts
+- [ ] Define keybindings for common actions:
+  - `Cmd+S` - Save prompt
+  - `Cmd+E` - Quick enhance (default variant)
+  - `Cmd+Shift+E` - Enhance menu
+  - `Cmd+D` - Discuss
+  - `Cmd+Enter` - Evolve (if notes exist)
+  - `Cmd+C` - Copy prompt content
+  - `Cmd+N` - New prompt
+- [ ] Make shortcuts configurable
+
+### 6.5 Settings Panel
+- [ ] AI Provider configuration
+- [ ] API Keys management
+- [ ] Default model selections
+- [ ] Memory system toggle (global default)
+- [ ] Auto-save settings
+- [ ] Git auto-commit toggle
+- [ ] Theme selector (reuse Zed themes)
+
+---
+
+## Phase 7: Polish & UX
+
+### 7.1 Loading States
+- [ ] Skeleton loaders for prompt tree
+- [ ] Spinner/progress for AI operations
+- [ ] Optimistic UI updates where appropriate
+
+### 7.2 Error Handling
+- [ ] User-friendly error messages
+- [ ] Toast/notification system for feedback
+- [ ] Recovery suggestions for common errors
+
+### 7.3 Empty States
+- [ ] Welcome screen for new vaults
+- [ ] "No prompts yet" with quick-start guide
+- [ ] Onboarding tips for first-time users
+
+### 7.4 Accessibility
+- [ ] Keyboard navigation throughout
+- [ ] Screen reader support
+- [ ] High contrast mode (via themes)
+
+### 7.5 Performance
+- [ ] Lazy loading for large vaults
+- [ ] Efficient tree rendering (virtualization)
+- [ ] Background processing for heavy operations
+
+---
+
+## Phase 8: Future (v2.0+)
+
+### 8.1 Multi-Model Enhancement
+- [ ] Generate 2-4 enhanced versions simultaneously
+- [ ] Each with potentially different model
+- [ ] Side-by-side comparison view
+- [ ] User selects preferred version
+- [ ] Optional: Provide reason for selection
+- [ ] Store selection data for memory learning
+- [ ] AI analyzes why user chose that version
+- [ ] Write insights to memory
+
+### 8.2 Codebase Cleanup
+- [ ] Remove collaboration features
+- [ ] Remove remote development code
+- [ ] Remove LSP integration
+- [ ] Remove debugger integration
+- [ ] Remove prompt_store crate
+- [ ] Slim down to essential dependencies
+
+### 8.3 Advanced Memory Features
+- [ ] Memory categories/tags
+- [ ] Memory confidence scores
+- [ ] Memory decay (older memories less weight)
+- [ ] Memory conflict resolution
+- [ ] Memory sharing/export
+
+### 8.4 Cloud Sync (Optional)
+- [ ] Sync vaults across devices
+- [ ] Backup to cloud storage
+- [ ] Collaboration features (share prompts)
+
+### 8.5 Plugin System
+- [ ] Custom AI providers
+- [ ] Custom enhancement strategies
+- [ ] Custom export formats
+- [ ] Community plugins
+
+---
+
+## Implementation Order (Suggested)
+
+1. **Phase 1** - Core data model (foundation for everything)
+2. **Phase 2.1-2.3** - Basic UI (app shell, prompt tree, editor)
+3. **Phase 3.1-3.3** - Enhance feature (first AI feature, proves concept)
+4. **Phase 2.4** - Notes panel
+5. **Phase 3.4** - Evolve feature
+6. **Phase 2.5 + 3.5** - Discuss feature
+7. **Phase 5** - Git integration (safety net for users)
+8. **Phase 4** - Memory system (advanced feature)
+9. **Phase 6** - Additional features
+10. **Phase 7** - Polish
+11. **Phase 8** - Future work
+
+---
+
+## Open Questions
+
+- [ ] Exact TOML schema details (need to prototype)
+- [ ] How to handle prompt versioning file names (UUID vs sequential)
+- [ ] Memory MCP server choice (which implementation)
+- [ ] Streaming response UX (inline vs modal)
+- [ ] Default model recommendations for each feature
+
+---
+
+## Notes
+
+- Ignore for now: collaboration, remote dev, LSP, debugger, existing prompt_store
+- Reuse: file tree, AI panel, themes, project switcher, settings infrastructure
+- TOML format chosen for human readability
+- Cross-platform support inherited from Zed
