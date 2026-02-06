@@ -1,13 +1,14 @@
 use gpui::{
     App, Context, Entity, EventEmitter, FocusHandle, Focusable, Render, Window,
-    SharedString, WeakEntity,
+    SharedString, WeakEntity, Task,
 };
 use prompt_studio::{PromptId, PromptStore, LlmService, EnhancementVariant, PromptStoreEvent};
 use ui::prelude::*;
 use workspace::{Item, Workspace};
 use editor::Editor;
-use language::Buffer;
+use language::{Buffer, BufferEvent};
 use util::ResultExt;
+use std::time::Duration;
 
 pub struct PromptEditor {
     workspace: WeakEntity<Workspace>,
@@ -16,6 +17,7 @@ pub struct PromptEditor {
     editor: Entity<Editor>,
     buffer: Entity<Buffer>,
     use_memory: bool,
+    pending_save: Option<Task<()>>,
 }
 
 impl PromptEditor {
@@ -44,6 +46,12 @@ impl PromptEditor {
             }
         }).detach();
 
+        cx.subscribe(&buffer, |this, _buffer, event, cx| {
+            if let BufferEvent::Edited = event {
+                this.schedule_save(cx);
+            }
+        }).detach();
+
         Self {
             workspace,
             prompt_id,
@@ -51,6 +59,7 @@ impl PromptEditor {
             editor,
             buffer,
             use_memory: true,
+            pending_save: None,
         }
     }
 
@@ -69,11 +78,32 @@ impl PromptEditor {
 
     fn sync_from_store(&mut self, cx: &mut Context<Self>) {
         let prompt = self.prompt_store.read(cx).get_prompt(&self.prompt_id).cloned().expect("Prompt not found");
+        let new_content = prompt.content;
         self.buffer.update(cx, |buffer, cx| {
-            if buffer.text() != prompt.content {
-                buffer.set_text(prompt.content, cx);
+            if buffer.text() != new_content {
+                buffer.set_text(new_content, cx);
             }
         });
+    }
+
+    fn schedule_save(&mut self, cx: &mut Context<Self>) {
+        let prompt_id = self.prompt_id;
+        let prompt_store = self.prompt_store.clone();
+        let buffer = self.buffer.clone();
+
+        self.pending_save = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(Duration::from_millis(500)).await;
+            
+            let content = buffer.update(cx, |buffer, _cx| buffer.text());
+            
+            prompt_store.update(cx, |store, cx| {
+                store.update_prompt_content(&prompt_id, content, cx)
+            }).log_err();
+            
+            this.update(cx, |this, _cx| {
+                this.pending_save = None;
+            }).log_err();
+        }));
     }
 
     pub fn enhance(&mut self, variant: EnhancementVariant, cx: &mut App) {
@@ -85,9 +115,9 @@ impl PromptEditor {
         
         cx.spawn(async move |cx| {
             let result = task.await?;
-            prompt_store.update(cx, |store, cx| {
+            let _ = prompt_store.update(cx, |store, cx| {
                 store.create_enhanced_child(&parent_id, result, variant, "default-model", cx)
-            })?;
+            });
             anyhow::Ok(())
         }).detach_and_log_err(cx);
     }
@@ -107,9 +137,9 @@ impl PromptEditor {
         
         cx.spawn(async move |cx| {
             let result = task.await?;
-            prompt_store.update(cx, |store, cx| {
+            let _ = prompt_store.update(cx, |store, cx| {
                 store.create_evolved_child(&parent_id, result, "default-model", cx)
-            })?;
+            });
             anyhow::Ok(())
         }).detach_and_log_err(cx);
     }
@@ -125,13 +155,13 @@ impl PromptEditor {
         cx.spawn(async move |cx| {
             let result = task.await?;
             if let Ok(discussion_result) = serde_json::from_str::<prompt_studio::DiscussionResult>(&result) {
-                workspace.update(cx, |workspace, cx| {
+                let _ = workspace.update(cx, |workspace, cx| {
                     if let Some(panel) = workspace.panel::<prompt_discussion::PromptDiscussionPanel>(cx) {
                         panel.update(cx, |panel, cx| {
                             panel.set_discussion_result(discussion_result, prompt_id, prompt_store, cx);
                         });
                     }
-                })?;
+                });
             }
             anyhow::Ok(())
         }).detach_and_log_err(cx);

@@ -187,6 +187,7 @@ impl Render for PromptNotesPanel {
 
         v_flex()
             .size_full()
+            .track_focus(&self.focus_handle)
             .bg(cx.theme().colors().panel_background)
             .child(
                 h_flex()
