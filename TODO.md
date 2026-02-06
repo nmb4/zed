@@ -102,6 +102,7 @@ This document outlines the full roadmap to transform the Zed editor codebase int
 - [ ] Update app icon and branding assets
 - [ ] Modify main window layout for Prompt Studio use case
 - [ ] Keep theme system intact (reuse all Zed themes)
+- [ ] Disable/hide unused sidebar panel buttons (keep only: Prompt panels, Project file panel, Git panel)
 
 ### 2.2 Prompt Tree Sidebar (Left)
 - [x] Adapt Zed's file tree component for prompt display (Basic version implemented)
@@ -110,17 +111,27 @@ This document outlines the full roadmap to transform the Zed editor codebase int
   - [x] Enhanced/Evolved versions as children (collapsible)
 - [x] Implement "Initialize Vault" button for non-vault projects
 - [x] Open prompt in main editor on click
+- [ ] Right-click context menu for prompt items:
+  - [ ] Duplicate prompt
+  - [ ] Archive prompt
+  - [ ] Delete prompt (with confirmation)
+- [ ] Collapsible "Archived" section (or separate Archive panel)
+- [ ] Handle file deletions from file tree (sync with PromptStore)
 
 ### 2.3 Main Prompt Editor (Center)
 - [x] Create custom `PromptEditorView` component
 - [x] Header section:
   - [x] Display prompt name/title
+  - [ ] Editable prompt name (inline edit)
+  - [ ] "Auto-generate name" button (AI-powered, uses prompt content)
   - [x] Origin badge
 - [x] AI Action Buttons bar (above text area):
   - [x] **Enhance** button
   - [x] **Evolve** button
   - [x] **Discuss** button
+  - [ ] Memory toggle (default OFF until feature is implemented)
 - [x] Large text area for prompt content (Using Zed's standard Editor)
+- [x] Auto-save on edit (500ms debounce)
 
 ### 2.4 Notes/Evolve Panel (Right Sidebar)
 - [x] Adapt Zed's AI Chat Panel for Notes functionality (Basic version implemented)
@@ -414,6 +425,33 @@ This document outlines the full roadmap to transform the Zed editor codebase int
 9. **Phase 6** - Additional features
 10. **Phase 7** - Polish
 11. **Phase 8** - Future work
+
+---
+
+## Current Bugs & Issues (Priority)
+
+### File Sync Issues
+- [ ] Prompt panel doesn't update when files are deleted via file tree
+  - Clicking deleted prompts opens unknown content
+  - Need to watch for file system changes or PromptStore needs to handle missing files gracefully
+  - May need to subscribe to file watcher events or validate prompt existence on access
+
+### UI/UX Issues
+- [ ] Memory toggle should default to OFF until feature is properly implemented and tested
+- [ ] Prompt name should be editable in the prompt editor header
+  - Add inline edit capability for prompt name
+  - Add "Auto-generate name" button next to name (generates from prompt content via AI)
+- [ ] Add right-click context menu for prompt list items in Prompt Library Panel
+  - Duplicate prompt option
+  - Archive prompt option
+  - Delete prompt option (with confirmation)
+- [ ] Implement Archive functionality
+  - Archived prompts should not be deleted, just hidden
+  - Add collapsible "Archived" section in prompt panel (or separate Archive panel)
+  - Allow unarchiving from archive section
+- [ ] Disable/hide unused sidebar panel buttons
+  - Keep: Prompt panels, Project file panel, Git panel
+  - Hide/disable: Other panels not needed for Prompt Studio
 
 ---
 
