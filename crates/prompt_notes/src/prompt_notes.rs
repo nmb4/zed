@@ -3,10 +3,13 @@ use gpui::{
     actions, Action, App, AsyncWindowContext, Context, Entity, EventEmitter, FocusHandle, Focusable,
     Render, WeakEntity, Window, Pixels, px,
 };
-use prompt_studio::{PromptId, PromptStore, PromptStoreEvent};
+use prompt_studio::{PromptId, PromptStore, PromptStoreEvent, Note};
 use ui::prelude::*;
 use workspace::dock::{DockPosition, Panel, PanelEvent};
 use workspace::Workspace;
+use editor::Editor;
+use language::Buffer;
+use util::ResultExt;
 
 actions!(prompt_notes, [ToggleFocus]);
 
@@ -24,12 +27,14 @@ pub struct PromptNotesPanel {
     focus_handle: FocusHandle,
     active_prompt_id: Option<PromptId>,
     prompt_store: Option<Entity<PromptStore>>,
+    note_editor: Entity<Editor>,
     width: Option<Pixels>,
 }
 
 impl PromptNotesPanel {
     pub fn new(
         workspace: WeakEntity<Workspace>,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
         cx.subscribe(&workspace.upgrade().unwrap(), |this, _workspace, event, cx| {
@@ -39,11 +44,15 @@ impl PromptNotesPanel {
         })
         .detach();
 
+        let note_buffer = cx.new(|cx| Buffer::local("", cx));
+        let note_editor = cx.new(|cx| Editor::for_buffer(note_buffer, None, window, cx));
+
         Self {
             workspace,
             focus_handle: cx.focus_handle(),
             active_prompt_id: None,
             prompt_store: None,
+            note_editor,
             width: None,
         }
     }
@@ -52,8 +61,8 @@ impl PromptNotesPanel {
         workspace: WeakEntity<Workspace>,
         mut cx: AsyncWindowContext,
     ) -> Result<Entity<Self>> {
-        workspace.clone().update_in(&mut cx, |_, _window, cx| {
-            cx.new(|cx| Self::new(workspace, cx))
+        workspace.clone().update_in(&mut cx, |_, window, cx| {
+            cx.new(|cx| Self::new(workspace, window, cx))
         })
     }
 
@@ -83,6 +92,26 @@ impl PromptNotesPanel {
         self.active_prompt_id = None;
         self.prompt_store = None;
         cx.notify();
+    }
+
+    fn add_note(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let content = self.note_editor.read(cx).text(cx);
+        if content.is_empty() {
+            return;
+        }
+
+        if let Some(prompt_id) = self.active_prompt_id {
+            if let Some(store) = &self.prompt_store {
+                let note = Note::new(prompt_id, content);
+                store.update(cx, |store, cx| {
+                    store.add_note(&prompt_id, note, cx).log_err();
+                });
+                
+                self.note_editor.update(cx, |editor, cx| {
+                    editor.set_text("", window, cx);
+                });
+            }
+        }
     }
 }
 
@@ -189,14 +218,32 @@ impl Render for PromptNotesPanel {
                     .child(
                         h_flex()
                             .gap_2()
-                            .child(div().flex_grow().child(Label::new("Note input...").size(LabelSize::XSmall))) // TODO: Real input
-                            .child(IconButton::new("add-note", IconName::Plus))
+                            .child(div().flex_grow().child(self.note_editor.clone()))
+                            .child(
+                                IconButton::new("add-note", IconName::Plus)
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.add_note(window, cx);
+                                    }))
+                            )
                     )
                     .child(
                         Button::new("evolve-with-notes", "Evolve with Notes")
                             .full_width()
                             .style(ButtonStyle::Filled)
                             .when(notes.is_empty(), |b| b.disabled(true))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                if let Some(workspace) = this.workspace.upgrade() {
+                                    workspace.update(cx, |workspace, cx| {
+                                        if let Some(item) = workspace.active_item(cx) {
+                                            if let Some(prompt_editor) = item.downcast::<prompt_editor::PromptEditor>() {
+                                                prompt_editor.update(cx, |editor, cx| {
+                                                    editor.evolve(cx);
+                                                });
+                                            }
+                                        }
+                                    });
+                                }
+                            }))
                     )
             )
     }

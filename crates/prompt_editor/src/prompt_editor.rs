@@ -65,7 +65,7 @@ impl PromptEditor {
         });
     }
 
-    fn enhance(&mut self, variant: EnhancementVariant, cx: &mut App) {
+    pub fn enhance(&mut self, variant: EnhancementVariant, cx: &mut App) {
         let prompt = self.prompt_store.read(cx).get_prompt(&self.prompt_id).cloned().expect("Prompt not found");
         let task = LlmService::enhance_prompt(&prompt, variant, cx);
         
@@ -81,7 +81,7 @@ impl PromptEditor {
         }).detach_and_log_err(cx);
     }
 
-    fn evolve(&mut self, cx: &mut App) {
+    pub fn evolve(&mut self, cx: &mut App) {
         let prompt = self.prompt_store.read(cx).get_prompt(&self.prompt_id).cloned().expect("Prompt not found");
         let notes = self.prompt_store.read(cx).get_notes(&self.prompt_id).map(|n| n.to_vec()).unwrap_or_default();
         
@@ -103,7 +103,7 @@ impl PromptEditor {
         }).detach_and_log_err(cx);
     }
 
-    fn discuss(&mut self, cx: &mut App) {
+    pub fn discuss(&mut self, cx: &mut App) {
         let prompt = self.prompt_store.read(cx).get_prompt(&self.prompt_id).cloned().expect("Prompt not found");
         let task = LlmService::discuss_prompt(&prompt, cx);
         
