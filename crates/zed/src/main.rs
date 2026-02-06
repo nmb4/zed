@@ -656,6 +656,7 @@ fn main() {
         project_panel::init(cx);
         prompt_panel::init(cx);
         prompt_notes::init(cx);
+        prompt_discussion::init(cx);
         outline_panel::init(cx);
         tasks_ui::init(cx);
         snippets_ui::init(cx);

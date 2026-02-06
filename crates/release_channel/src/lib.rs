@@ -173,10 +173,10 @@ impl ReleaseChannel {
     /// Returns the display name for this [`ReleaseChannel`].
     pub fn display_name(&self) -> &'static str {
         match self {
-            ReleaseChannel::Dev => "Zed Dev",
-            ReleaseChannel::Nightly => "Zed Nightly",
-            ReleaseChannel::Preview => "Zed Preview",
-            ReleaseChannel::Stable => "Zed",
+            ReleaseChannel::Dev => "Prompt Studio Dev",
+            ReleaseChannel::Nightly => "Prompt Studio Nightly",
+            ReleaseChannel::Preview => "Prompt Studio Preview",
+            ReleaseChannel::Stable => "Prompt Studio",
         }
     }
 
@@ -192,13 +192,13 @@ impl ReleaseChannel {
 
     /// Returns the application ID that's used by Wayland as application ID
     /// and WM_CLASS on X11.
-    /// This also has to match the bundle identifier for Zed on macOS.
+    /// This also has to match the bundle identifier for Prompt Studio on macOS.
     pub fn app_id(&self) -> &'static str {
         match self {
-            ReleaseChannel::Dev => "dev.zed.Zed-Dev",
-            ReleaseChannel::Nightly => "dev.zed.Zed-Nightly",
-            ReleaseChannel::Preview => "dev.zed.Zed-Preview",
-            ReleaseChannel::Stable => "dev.zed.Zed",
+            ReleaseChannel::Dev => "dev.prompt-studio.Prompt-Studio-Dev",
+            ReleaseChannel::Nightly => "dev.prompt-studio.Prompt-Studio-Nightly",
+            ReleaseChannel::Preview => "dev.prompt-studio.Prompt-Studio-Preview",
+            ReleaseChannel::Stable => "dev.prompt-studio.Prompt-Studio",
         }
     }
 

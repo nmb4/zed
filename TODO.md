@@ -123,8 +123,8 @@ This document outlines the full roadmap to transform the Zed editor codebase int
 - [x] Large text area for prompt content (Using Zed's standard Editor)
 
 ### 2.4 Notes/Evolve Panel (Right Sidebar)
-- [ ] Adapt Zed's AI Chat Panel for Notes functionality
-- [ ] Display list of notes for current prompt (scrollable history)
+- [x] Adapt Zed's AI Chat Panel for Notes functionality (Basic version implemented)
+- [x] Display list of notes for current prompt (scrollable history)
 - [ ] Each note item:
   - Content text
   - Type indicator (manual, suggestion, answered question)
@@ -133,17 +133,17 @@ This document outlines the full roadmap to transform the Zed editor codebase int
 - [ ] Bottom input area:
   - Text input field for new notes
   - Send/Add button (or Enter key)
-- [ ] Clear all notes button
-- [ ] "Evolve with these notes" button (alternative trigger)
+- [x] Clear all notes button
+- [x] "Evolve with these notes" button (alternative trigger)
 
 ### 2.5 Discussion Results Panel
-- [ ] Create modal or panel for Discussion results
-- [ ] Two sections:
-  - **Suggestions & Improvements** list
-    - Each with "Add to Notes" button
-  - **Questions** list
-    - Each with text input for answer
-    - "Add to Notes" button (adds Q+A pair)
+- [x] Create modal or panel for Discussion results (Panel implemented)
+- [x] Two sections:
+  - [x] **Suggestions & Improvements** list
+    - [x] Each with "Add to Notes" button
+  - [x] **Questions** list
+    - [x] Each with text input for answer
+    - [x] "Add to Notes" button (adds Q+A pair)
 - [ ] "Add All Selected to Notes" batch action
 
 ---
