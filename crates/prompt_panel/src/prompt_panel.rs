@@ -10,12 +10,20 @@ use workspace::dock::{DockPosition, Panel, PanelEvent};
 use workspace::Workspace;
 use util::ResultExt;
 
-actions!(prompt_panel, [ToggleFocus]);
+actions!(prompt_panel, [ToggleFocus, NewPrompt]);
 
 pub fn init(cx: &mut App) {
     cx.observe_new(|workspace: &mut Workspace, _window, _cx| {
         workspace.register_action(|workspace, _: &ToggleFocus, window, cx| {
             workspace.toggle_panel_focus::<PromptPanel>(window, cx);
+        });
+
+        workspace.register_action(|workspace, _: &NewPrompt, window, cx| {
+            if let Some(panel) = workspace.panel::<PromptPanel>(cx) {
+                panel.update(cx, |panel, cx| {
+                    panel.new_prompt(window, cx);
+                });
+            }
         });
     })
     .detach();
@@ -67,15 +75,15 @@ impl PromptPanel {
 
         let prompt_store_clone = prompt_store.clone();
         cx.new(|cx| {
-            if let Some(store) = prompt_store_clone {
-                cx.subscribe(&store, |_this, _store, _event, cx| {
+            if let Some(store) = &prompt_store_clone {
+                cx.subscribe(store, |_this, _store, _event, cx| {
                     cx.notify();
                 }).detach();
             }
 
             Self {
                 workspace: weak_workspace,
-                prompt_store,
+                prompt_store: prompt_store_clone,
                 _memory_service: memory_service,
                 focus_handle: cx.focus_handle(),
                 selected_prompt_id: None,
@@ -123,6 +131,31 @@ impl PromptPanel {
             Err(e) => {
                 eprintln!("Failed to initialize vault: {}", e);
             }
+        }
+    }
+
+    fn new_prompt(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(store) = &self.prompt_store else { return };
+        let name = "New Prompt".to_string();
+        let content = "".to_string();
+        
+        let store = store.clone();
+        let prompt_id = store.update(cx, |store, cx| {
+            store.create_prompt(name, content, cx)
+        }).log_err();
+
+        if let Some(prompt_id) = prompt_id {
+            self.selected_prompt_id = Some(prompt_id);
+            if let Some(workspace) = self.workspace.upgrade() {
+                let workspace_entity = self.workspace.clone();
+                workspace.update(cx, |workspace, cx| {
+                    let editor = cx.new(|cx| {
+                        prompt_editor::PromptEditor::new(workspace_entity, prompt_id, store, window, cx)
+                    });
+                    workspace.add_item_to_active_pane(Box::new(editor), None, true, window, cx);
+                });
+            }
+            cx.notify();
         }
     }
 
@@ -245,9 +278,9 @@ impl Render for PromptPanel {
                     .child(Label::new("Prompts").size(LabelSize::Small))
                     .child(
                         IconButton::new("add-prompt", IconName::Plus)
-                            .on_click(|_, _, _| {
-                                // TODO: Add prompt
-                            })
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.new_prompt(window, cx);
+                            }))
                     )
             )
             .child(
