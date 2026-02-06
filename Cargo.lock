@@ -12907,6 +12907,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "prompt_panel"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "collections",
+ "db",
+ "gpui",
+ "menu",
+ "prompt_studio",
+ "serde",
+ "serde_json",
+ "settings",
+ "theme",
+ "ui",
+ "util",
+ "workspace",
+]
+
+[[package]]
 name = "prompt_store"
 version = "0.1.0"
 dependencies = [
@@ -21097,6 +21116,7 @@ dependencies = [
  "project",
  "project_panel",
  "project_symbols",
+ "prompt_panel",
  "prompt_store",
  "proto",
  "rayon",
