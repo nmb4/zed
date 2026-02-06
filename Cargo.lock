@@ -12929,6 +12929,7 @@ dependencies = [
  "editor",
  "gpui",
  "language",
+ "prompt_discussion",
  "prompt_studio",
  "serde",
  "serde_json",

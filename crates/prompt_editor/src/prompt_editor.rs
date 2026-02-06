@@ -1,14 +1,15 @@
 use gpui::{
     App, Context, Entity, EventEmitter, FocusHandle, Focusable, Render, Window,
-    SharedString,
+    SharedString, WeakEntity,
 };
 use prompt_studio::{PromptId, PromptStore, LlmService, EnhancementVariant, PromptStoreEvent};
 use ui::prelude::*;
-use workspace::Item;
+use workspace::{Item, Workspace};
 use editor::Editor;
 use language::Buffer;
 
 pub struct PromptEditor {
+    workspace: WeakEntity<Workspace>,
     prompt_id: PromptId,
     prompt_store: Entity<PromptStore>,
     editor: Entity<Editor>,
@@ -17,6 +18,7 @@ pub struct PromptEditor {
 
 impl PromptEditor {
     pub fn new(
+        workspace: WeakEntity<Workspace>,
         prompt_id: PromptId,
         prompt_store: Entity<PromptStore>,
         window: &mut Window,
@@ -41,6 +43,7 @@ impl PromptEditor {
         }).detach();
 
         Self {
+            workspace,
             prompt_id,
             prompt_store,
             editor,
@@ -107,9 +110,21 @@ impl PromptEditor {
         let prompt = self.prompt_store.read(cx).get_prompt(&self.prompt_id).cloned().expect("Prompt not found");
         let task = LlmService::discuss_prompt(&prompt, cx);
         
-        cx.spawn(async move |_cx| {
+        let prompt_id = self.prompt_id;
+        let workspace = self.workspace.clone();
+        let prompt_store = self.prompt_store.clone();
+        
+        cx.spawn(async move |mut cx| {
             let result = task.await?;
-            println!("Discussion result: {}", result);
+            if let Ok(discussion_result) = serde_json::from_str::<prompt_studio::DiscussionResult>(&result) {
+                workspace.update(cx, |workspace, cx| {
+                    if let Some(panel) = workspace.panel::<prompt_discussion::PromptDiscussionPanel>(cx) {
+                        panel.update(cx, |panel, cx| {
+                            panel.set_discussion_result(discussion_result, prompt_id, prompt_store, cx);
+                        });
+                    }
+                })?;
+            }
             anyhow::Ok(())
         }).detach_and_log_err(cx);
     }
@@ -143,7 +158,8 @@ impl Item for PromptEditor {
     ) -> gpui::Task<Option<Entity<Self>>> {
         let prompt_id = self.prompt_id;
         let prompt_store = self.prompt_store.clone();
-        gpui::Task::ready(Some(cx.new(|cx| Self::new(prompt_id, prompt_store, window, cx))))
+        let workspace = self.workspace.clone();
+        gpui::Task::ready(Some(cx.new(|cx| Self::new(workspace, prompt_id, prompt_store, window, cx))))
     }
 }
 

@@ -1,13 +1,13 @@
-use std::sync::Arc;
 use anyhow::Result;
 use gpui::{
     actions, Action, App, AsyncWindowContext, Context, Entity, EventEmitter, FocusHandle, Focusable,
     Render, WeakEntity, Window, Pixels, px,
 };
-use prompt_studio::{PromptId, PromptStore, DiscussionResult, Suggestion, Question};
+use prompt_studio::{PromptId, PromptStore, DiscussionResult, Note};
 use ui::prelude::*;
 use workspace::dock::{DockPosition, Panel, PanelEvent};
 use workspace::Workspace;
+use util::ResultExt;
 
 actions!(prompt_discussion, [ToggleFocus]);
 
@@ -24,6 +24,7 @@ pub struct PromptDiscussionPanel {
     workspace: WeakEntity<Workspace>,
     focus_handle: FocusHandle,
     active_prompt_id: Option<PromptId>,
+    prompt_store: Option<Entity<PromptStore>>,
     discussion_result: Option<DiscussionResult>,
     width: Option<Pixels>,
 }
@@ -37,6 +38,7 @@ impl PromptDiscussionPanel {
             workspace,
             focus_handle: cx.focus_handle(),
             active_prompt_id: None,
+            prompt_store: None,
             discussion_result: None,
             width: None,
         }
@@ -51,10 +53,51 @@ impl PromptDiscussionPanel {
         })
     }
 
-    pub fn set_discussion_result(&mut self, result: DiscussionResult, prompt_id: PromptId, cx: &mut Context<Self>) {
+    pub fn set_discussion_result(
+        &mut self,
+        result: DiscussionResult,
+        prompt_id: PromptId,
+        store: Entity<PromptStore>,
+        cx: &mut Context<Self>
+    ) {
         self.discussion_result = Some(result);
         self.active_prompt_id = Some(prompt_id);
+        self.prompt_store = Some(store);
         cx.notify();
+    }
+
+    fn add_suggestion_to_notes(&mut self, index: usize, cx: &mut Context<Self>) {
+        let Some(result) = &mut self.discussion_result else { return };
+        let Some(prompt_id) = self.active_prompt_id else { return };
+        let Some(store) = &self.prompt_store else { return };
+        
+        if let Some(suggestion) = result.suggestions.get_mut(index) {
+            if !suggestion.added_to_notes {
+                let note = Note::from_suggestion(prompt_id, suggestion.content.clone());
+                store.update(cx, |store, cx| {
+                    store.add_note(&prompt_id, note, cx).log_err();
+                });
+                suggestion.added_to_notes = true;
+                cx.notify();
+            }
+        }
+    }
+
+    fn add_question_to_notes(&mut self, index: usize, answer: String, cx: &mut Context<Self>) {
+        let Some(result) = &mut self.discussion_result else { return };
+        let Some(prompt_id) = self.active_prompt_id else { return };
+        let Some(store) = &self.prompt_store else { return };
+        
+        if let Some(question) = result.questions.get_mut(index) {
+            if !question.added_to_notes {
+                let note = Note::from_answered_question(prompt_id, question.content.clone(), answer);
+                store.update(cx, |store, cx| {
+                    store.add_note(&prompt_id, note, cx).log_err();
+                });
+                question.added_to_notes = true;
+                cx.notify();
+            }
+        }
     }
 }
 
@@ -129,28 +172,43 @@ impl Render for PromptDiscussionPanel {
                 if let Some(result) = &self.discussion_result {
                     v_flex()
                         .flex_grow()
-                        .overflow_y_hidden() // TODO: scroll
                         .child(
                             v_flex()
                                 .p_2()
                                 .child(Label::new("Suggestions").size(LabelSize::Small).color(Color::Muted))
-                                .children(result.suggestions.iter().map(|s| {
+                                .children(result.suggestions.iter().enumerate().map(|(i, s)| {
                                     h_flex()
                                         .p_1()
+                                        .justify_between()
                                         .child(Label::new(s.content.clone()).size(LabelSize::XSmall))
-                                        .child(IconButton::new("add-s-to-notes", IconName::Plus))
+                                        .child(
+                                            IconButton::new(("add-s", i), IconName::Plus)
+                                                .when(s.added_to_notes, |b| b.disabled(true))
+                                                .on_click(cx.listener(move |this, _, _, cx| {
+                                                    this.add_suggestion_to_notes(i, cx);
+                                                }))
+                                        )
                                 }))
                         )
                         .child(
                             v_flex()
                                 .p_2()
                                 .child(Label::new("Questions").size(LabelSize::Small).color(Color::Muted))
-                                .children(result.questions.iter().map(|q| {
+                                .children(result.questions.iter().enumerate().map(|(i, q)| {
                                     v_flex()
                                         .p_1()
                                         .child(Label::new(q.content.clone()).size(LabelSize::XSmall))
-                                        .child(div().child(Label::new("Answer input...").size(LabelSize::XSmall))) // TODO: input
-                                        .child(IconButton::new("add-q-to-notes", IconName::Plus))
+                                        .child(
+                                            h_flex()
+                                                .child(div().child(Label::new("Answer...").size(LabelSize::XSmall))) // TODO: real input
+                                                .child(
+                                                    IconButton::new(("add-q", i), IconName::Plus)
+                                                        .when(q.added_to_notes, |b| b.disabled(true))
+                                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                                            this.add_question_to_notes(i, "User answer".to_string(), cx);
+                                                        }))
+                                                )
+                                        )
                                 }))
                         )
                 } else {

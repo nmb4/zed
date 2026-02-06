@@ -146,9 +146,10 @@ impl PromptPanel {
                         this.selected_prompt_id = Some(prompt_id);
                         if let Some(workspace) = this.workspace.upgrade() {
                             let prompt_store = this.prompt_store.clone().unwrap();
+                            let workspace_entity = this.workspace.clone();
                             workspace.update(cx, |workspace, cx| {
                                 let editor = cx.new(|cx| {
-                                    prompt_editor::PromptEditor::new(prompt_id, prompt_store, window, cx)
+                                    prompt_editor::PromptEditor::new(workspace_entity, prompt_id, prompt_store, window, cx)
                                 });
                                 workspace.add_item_to_active_pane(Box::new(editor), None, true, window, cx);
                             });
