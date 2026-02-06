@@ -1,0 +1,24 @@
+[package]
+name = "prompt_notes"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "GPL-3.0-or-later"
+
+[lints]
+workspace = true
+
+[lib]
+path = "src/prompt_notes.rs"
+
+[dependencies]
+anyhow.workspace = true
+gpui.workspace = true
+prompt_editor = { path = "../prompt_editor" }
+prompt_studio = { path = "../prompt_studio" }
+serde.workspace = true
+serde_json.workspace = true
+theme.workspace = true
+ui.workspace = true
+util.workspace = true
+workspace.workspace = true

@@ -137,6 +137,7 @@ members = [
     "crates/project_panel",
     "crates/project_symbols",
     "crates/prompt_editor",
+    "crates/prompt_notes",
     "crates/prompt_panel",
     "crates/prompt_store",
     "crates/prompt_studio",
@@ -381,6 +382,7 @@ settings_profile_selector = { path = "crates/settings_profile_selector" }
 project = { path = "crates/project" }
 project_panel = { path = "crates/project_panel" }
 project_symbols = { path = "crates/project_symbols" }
+prompt_notes = { path = "crates/prompt_notes" }
 prompt_panel = { path = "crates/prompt_panel" }
 prompt_store = { path = "crates/prompt_store" }
 proto = { path = "crates/proto" }

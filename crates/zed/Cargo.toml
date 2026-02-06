@@ -169,6 +169,7 @@ picker.workspace = true
 profiling.workspace = true
 project.workspace = true
 project_panel.workspace = true
+prompt_notes.workspace = true
 prompt_panel.workspace = true
 project_symbols.workspace = true
 prompt_store.workspace = true

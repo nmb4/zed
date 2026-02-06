@@ -1,5 +1,4 @@
 use std::sync::Arc;
-use anyhow::Result;
 use gpui::{
     App, Context, Entity, EventEmitter, FocusHandle, Focusable, Render, Window,
     SharedString,
@@ -38,6 +37,14 @@ impl PromptEditor {
             prompt_store,
             editor,
         }
+    }
+
+    pub fn prompt_id(&self) -> PromptId {
+        self.prompt_id
+    }
+
+    pub fn prompt_store(&self) -> &Arc<PromptStore> {
+        &self.prompt_store
     }
 }
 
