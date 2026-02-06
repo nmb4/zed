@@ -21,7 +21,8 @@ pub fn init(cx: &mut App) {
         workspace.register_action(|workspace, _: &NewPrompt, window, cx| {
             if let Some(panel) = workspace.panel::<PromptPanel>(cx) {
                 panel.update(cx, |panel, cx| {
-                    panel.new_prompt(window, cx);
+                    panel.add_new_prompt(workspace, window, cx);
+                    cx.notify();
                 });
             }
         });
@@ -41,7 +42,7 @@ pub struct PromptPanel {
 impl PromptPanel {
     pub fn new(
         workspace: &mut Workspace,
-        _window: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Workspace>,
     ) -> Entity<Self> {
         let weak_workspace = cx.entity().downgrade();
@@ -74,7 +75,12 @@ impl PromptPanel {
         }
 
         let prompt_store_clone = prompt_store.clone();
-        cx.new(|cx| {
+        let panel = cx.new(|cx| {
+            let focus_handle = cx.focus_handle();
+            cx.on_focus(&focus_handle, window, |_this, _window, cx| {
+                cx.notify();
+            }).detach();
+
             if let Some(store) = &prompt_store_clone {
                 cx.subscribe(store, |_this, _store, _event, cx| {
                     cx.notify();
@@ -85,11 +91,13 @@ impl PromptPanel {
                 workspace: weak_workspace,
                 prompt_store: prompt_store_clone,
                 _memory_service: memory_service,
-                focus_handle: cx.focus_handle(),
+                focus_handle,
                 selected_prompt_id: None,
                 width: None,
             }
-        })
+        });
+
+        panel
     }
 
     pub async fn load(
@@ -102,60 +110,53 @@ impl PromptPanel {
     }
 
     fn init_vault(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
-        let Some(workspace) = self.workspace.upgrade() else { return };
-        let project = workspace.read(cx).project().read(cx);
-        let Some(worktree) = project.visible_worktrees(cx).next() else { return };
-        let worktree = worktree.read(cx);
-        let abs_path = worktree.abs_path();
-        let root_name = worktree.root_name_str().to_string();
+        let Some(workspace_handle) = self.workspace.upgrade() else { return };
+        let panel_handle = cx.entity().clone();
         
-        match prompt_studio::init_vault(&abs_path, root_name) {
-            Ok(_) => {
-                if let Ok(store) = PromptStore::new(abs_path.to_path_buf()) {
-                    let store_entity = cx.new(|_cx| store);
-                    store_entity.update(cx, |store, cx| {
-                        store.load_all(cx).log_err();
-                    });
-                    
-                    let memory_service = MemoryService::init(store_entity.clone(), cx);
-                    
-                    cx.subscribe(&store_entity, |_this, _store, _event, cx| {
-                        cx.notify();
-                    }).detach();
-                    
-                    self.prompt_store = Some(store_entity);
-                    self._memory_service = Some(memory_service);
-                    cx.notify();
+        workspace_handle.update(cx, |workspace, cx| {
+            let project = workspace.project().read(cx);
+            let Some(worktree) = project.visible_worktrees(cx).next() else { return };
+            let worktree = worktree.read(cx);
+            let abs_path = worktree.abs_path();
+            let root_name = worktree.root_name_str().to_string();
+            
+            match prompt_studio::init_vault(&abs_path, root_name) {
+                Ok(_) => {
+                    if let Ok(store) = PromptStore::new(abs_path.to_path_buf()) {
+                        let store_entity = cx.new(|_cx| store);
+                        store_entity.update(cx, |store, cx| {
+                            store.load_all(cx).log_err();
+                        });
+                        
+                        panel_handle.update(cx, |this, cx| {
+                            cx.subscribe(&store_entity, |_this, _store, _event, cx| {
+                                cx.notify();
+                            }).detach();
+                            
+                            this.prompt_store = Some(store_entity);
+                            cx.notify();
+                        });
+                    }
+                }
+                Err(e) => {
+                    eprintln!("Failed to initialize vault: {}", e);
                 }
             }
-            Err(e) => {
-                eprintln!("Failed to initialize vault: {}", e);
-            }
-        }
+        });
     }
 
-    fn new_prompt(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(store) = &self.prompt_store else { return };
+    fn add_new_prompt(&mut self, workspace: &mut Workspace, window: &mut Window, cx: &mut App) {
+        let Some(store_entity) = &self.prompt_store else { return };
         let name = "New Prompt".to_string();
         let content = "".to_string();
         
-        let store = store.clone();
-        let prompt_id = store.update(cx, |store, cx| {
+        let prompt_id = store_entity.update(cx, |store, cx| {
             store.create_prompt(name, content, cx)
         }).log_err();
 
         if let Some(prompt_id) = prompt_id {
             self.selected_prompt_id = Some(prompt_id);
-            if let Some(workspace) = self.workspace.upgrade() {
-                let workspace_entity = self.workspace.clone();
-                workspace.update(cx, |workspace, cx| {
-                    let editor = cx.new(|cx| {
-                        prompt_editor::PromptEditor::new(workspace_entity, prompt_id, store, window, cx)
-                    });
-                    workspace.add_item_to_active_pane(Box::new(editor), None, true, window, cx);
-                });
-            }
-            cx.notify();
+            self.open_prompt(workspace, prompt_id, window, cx);
         }
     }
 
@@ -185,14 +186,9 @@ impl PromptPanel {
                     )
                     .on_click(cx.listener(move |this, _event, window, cx| {
                         this.selected_prompt_id = Some(prompt_id);
-                        if let Some(workspace) = this.workspace.upgrade() {
-                            let prompt_store = this.prompt_store.clone().unwrap();
-                            let workspace_entity = this.workspace.clone();
-                            workspace.update(cx, |workspace, cx| {
-                                let editor = cx.new(|cx| {
-                                    prompt_editor::PromptEditor::new(workspace_entity, prompt_id, prompt_store, window, cx)
-                                });
-                                workspace.add_item_to_active_pane(Box::new(editor), None, true, window, cx);
+                        if let Some(workspace_handle) = this.workspace.upgrade() {
+                            workspace_handle.update(cx, |workspace, cx| {
+                                this.open_prompt(workspace, prompt_id, window, cx);
                             });
                         }
                         cx.notify();
@@ -202,6 +198,33 @@ impl PromptPanel {
                 self.render_prompt(&child, depth + 1, cx)
             }))
             .into_any_element()
+    }
+
+    fn open_prompt(&self, workspace: &mut Workspace, prompt_id: PromptId, window: &mut Window, cx: &mut App) {
+        if let Some(store_entity) = &self.prompt_store {
+            // Check if already open
+            let mut existing_item = None;
+            for item in workspace.items(cx) {
+                if let Some(prompt_editor) = item.downcast::<prompt_editor::PromptEditor>() {
+                    if prompt_editor.read(cx).prompt_id() == prompt_id {
+                        existing_item = Some(item.clone());
+                        break;
+                    }
+                }
+            }
+
+            if let Some(item) = existing_item {
+                workspace.activate_item(&*item, true, true, window, cx);
+                return;
+            }
+
+            let prompt_store = store_entity.clone();
+            let workspace_handle = self.workspace.clone();
+            let editor = cx.new(|cx| {
+                prompt_editor::PromptEditor::new(workspace_handle, prompt_id, prompt_store, window, cx)
+            });
+            workspace.add_item_to_active_pane(Box::new(editor), None, true, window, cx);
+        }
     }
 }
 
@@ -279,7 +302,11 @@ impl Render for PromptPanel {
                     .child(
                         IconButton::new("add-prompt", IconName::Plus)
                             .on_click(cx.listener(|this, _, window, cx| {
-                                this.new_prompt(window, cx);
+                                if let Some(workspace_handle) = this.workspace.upgrade() {
+                                    workspace_handle.update(cx, |workspace, cx| {
+                                        this.add_new_prompt(workspace, window, cx);
+                                    });
+                                }
                             }))
                     )
             )
