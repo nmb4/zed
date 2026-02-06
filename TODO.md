@@ -8,22 +8,23 @@ This document outlines the full roadmap to transform the Zed editor codebase int
 
 ### 0.1 Branch & Build Setup
 - [x] Create dedicated branch for Prompt Studio development
-- [ ] Verify clean build of Zed codebase
+- [x] Verify clean build of Zed codebase
+- [x] Rename all config/data paths from Zed to Prompt Studio (avoid conflicts)
 - [ ] Document build requirements and setup instructions
 - [ ] Set up development workflow (hot reload, debugging)
 
 ### 0.2 Codebase Familiarization
-- [ ] Map out key Zed crates and their responsibilities
-- [ ] Identify UI components to reuse (file tree, sidebars, AI panel, project switcher)
-- [ ] Identify code to ignore for now (collaboration, remote dev, LSP, debugger)
-- [ ] Identify code to eventually remove (prompt_store crate - NOT our base)
+- [x] Map out key Zed crates and their responsibilities
+- [x] Identify UI components to reuse (file tree, sidebars, AI panel, project switcher)
+- [x] Identify code to ignore for now (collaboration, remote dev, LSP, debugger)
+- [x] Identify code to eventually remove (prompt_store crate - NOT our base)
 
 ---
 
 ## Phase 1: Core Data Model & Storage
 
 ### 1.1 Prompt Data Structure
-- [ ] Define `Prompt` struct with fields:
+- [x] Define `Prompt` struct with fields:
   - `id: Uuid`
   - `name: String`
   - `content: String` (the actual prompt text)
@@ -34,21 +35,21 @@ This document outlines the full roadmap to transform the Zed editor codebase int
   - `enhancement_variant: Option<EnhancementVariant>` (Allrounder, Destructure, Creative)
   - `model_used: Option<String>` (which AI model created this version)
   - `archived: bool`
-- [ ] Define `PromptNotes` struct for Evolve notes:
+- [x] Define `PromptNotes` struct for Evolve notes:
   - `id: Uuid`
   - `prompt_id: Uuid`
   - `content: String`
   - `created_at: DateTime`
   - `note_type: NoteType` (Manual, Suggestion, AnsweredQuestion)
-- [ ] Define `DiscussionResult` struct:
+- [x] Define `DiscussionResult` struct:
   - `suggestions: Vec<Suggestion>`
   - `questions: Vec<Question>`
-- [ ] Define enums: `PromptOrigin`, `EnhancementVariant`, `NoteType`
+- [x] Define enums: `PromptOrigin`, `EnhancementVariant`, `NoteType`
 
 ### 1.2 TOML File Format
-- [ ] Design TOML schema for prompt files (`.prompt.toml`)
-- [ ] Implement serialization/deserialization with `serde` and `toml` crate
-- [ ] Handle prompt tree relationships via file naming or metadata
+- [x] Design TOML schema for prompt files (`.prompt.toml`)
+- [x] Implement serialization/deserialization with `serde` and `toml` crate
+- [x] Handle prompt tree relationships via file naming or metadata
 - [ ] Example structure:
   ```toml
   [prompt]
@@ -73,15 +74,17 @@ This document outlines the full roadmap to transform the Zed editor codebase int
   ```
 
 ### 1.3 Vault/Workspace System
-- [ ] Define Vault structure (directory-based, like Obsidian)
-- [ ] Implement Vault configuration file (`vault.toml` or similar)
-- [ ] Support subfolders for organizing prompts
-- [ ] Integrate with Zed's existing project/workspace switcher
-- [ ] Implement workspace recent list
+- [x] Define Vault structure (directory-based, like Obsidian)
+- [x] Implement Vault configuration file (`vault.toml` or similar)
+- [x] Support subfolders for organizing prompts
+- [x] Add default vaults directory path
+- [x] Implement recent vaults tracking
+- [x] Add vault detection and initialization helpers
+- [ ] Integrate with Zed's existing project/workspace switcher (deferred - vaults work as regular directories)
 
 ### 1.4 Prompt Tree Management
-- [ ] Implement tree data structure for prompt versions
-- [ ] Create functions to:
+- [x] Implement tree data structure for prompt versions
+- [x] Create functions to:
   - Get all children of a prompt
   - Get prompt ancestry (path to root)
   - Create child prompt (for enhance/evolve results)

@@ -137,6 +137,7 @@ members = [
     "crates/project_panel",
     "crates/project_symbols",
     "crates/prompt_store",
+    "crates/prompt_studio",
     "crates/proto",
     "crates/recent_projects",
     "crates/refineable",
