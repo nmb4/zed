@@ -1,9 +1,9 @@
 use anyhow::Result;
 use gpui::{
     actions, Action, App, AsyncWindowContext, Context, Entity, EventEmitter, FocusHandle, Focusable,
-    Render, WeakEntity, Window, Pixels, px,
+    Render, WeakEntity, Window, Pixels, px, Subscription,
 };
-use prompt_studio::{PromptId, PromptStore, DiscussionResult, Note};
+use prompt_studio::{PromptId, PromptStore, DiscussionResult, Note, PromptStoreEvent};
 use ui::prelude::*;
 use workspace::dock::{DockPosition, Panel, PanelEvent};
 use workspace::Workspace;
@@ -25,6 +25,7 @@ pub struct PromptDiscussionPanel {
     focus_handle: FocusHandle,
     active_prompt_id: Option<PromptId>,
     prompt_store: Option<Entity<PromptStore>>,
+    _store_subscription: Option<Subscription>,
     discussion_result: Option<DiscussionResult>,
     width: Option<Pixels>,
 }
@@ -39,6 +40,7 @@ impl PromptDiscussionPanel {
             focus_handle: cx.focus_handle(),
             active_prompt_id: None,
             prompt_store: None,
+            _store_subscription: None,
             discussion_result: None,
             width: None,
         }
@@ -62,7 +64,16 @@ impl PromptDiscussionPanel {
     ) {
         self.discussion_result = Some(result);
         self.active_prompt_id = Some(prompt_id);
-        self.prompt_store = Some(store);
+        self.prompt_store = Some(store.clone());
+        
+        self._store_subscription = Some(cx.subscribe(&store, move |this, _store, event, cx| {
+            if let PromptStoreEvent::PromptUpdated(id) = event {
+                if *id == prompt_id {
+                    cx.notify();
+                }
+            }
+        }));
+
         cx.notify();
     }
 

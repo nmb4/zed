@@ -1,7 +1,7 @@
 use anyhow::Result;
 use gpui::{
     actions, Action, App, AsyncWindowContext, Context, Entity, EventEmitter, FocusHandle, Focusable,
-    Render, WeakEntity, Window, Pixels, px,
+    Render, WeakEntity, Window, Pixels, px, Subscription,
 };
 use prompt_studio::{PromptId, PromptStore, PromptStoreEvent, Note};
 use ui::prelude::*;
@@ -27,6 +27,7 @@ pub struct PromptNotesPanel {
     focus_handle: FocusHandle,
     active_prompt_id: Option<PromptId>,
     prompt_store: Option<Entity<PromptStore>>,
+    _store_subscription: Option<Subscription>,
     note_editor: Entity<Editor>,
     width: Option<Pixels>,
 }
@@ -52,6 +53,7 @@ impl PromptNotesPanel {
             focus_handle: cx.focus_handle(),
             active_prompt_id: None,
             prompt_store: None,
+            _store_subscription: None,
             note_editor,
             width: None,
         }
@@ -72,18 +74,23 @@ impl PromptNotesPanel {
             if let Some(item) = workspace.active_item(cx) {
                 if let Some(prompt_editor) = item.downcast::<prompt_editor::PromptEditor>() {
                     let prompt_editor = prompt_editor.read(cx);
-                    self.active_prompt_id = Some(prompt_editor.prompt_id());
-                    self.prompt_store = Some(prompt_editor.prompt_store().clone());
+                    let prompt_id = prompt_editor.prompt_id();
+                    let prompt_store = prompt_editor.prompt_store().clone();
                     
-                    cx.subscribe(self.prompt_store.as_ref().unwrap(), |this, _store, event, cx| {
-                        if let PromptStoreEvent::PromptUpdated(id) = event {
-                            if Some(*id) == this.active_prompt_id {
-                                cx.notify();
+                    if self.active_prompt_id != Some(prompt_id) {
+                        self.active_prompt_id = Some(prompt_id);
+                        self.prompt_store = Some(prompt_store.clone());
+                        
+                        self._store_subscription = Some(cx.subscribe(&prompt_store, move |this, _store, event, cx| {
+                            if let PromptStoreEvent::PromptUpdated(id) = event {
+                                if *id == prompt_id {
+                                    cx.notify();
+                                }
                             }
-                        }
-                    }).detach();
+                        }));
 
-                    cx.notify();
+                        cx.notify();
+                    }
                     return;
                 }
             }
@@ -91,6 +98,7 @@ impl PromptNotesPanel {
         
         self.active_prompt_id = None;
         self.prompt_store = None;
+        self._store_subscription = None;
         cx.notify();
     }
 
@@ -166,7 +174,7 @@ impl EventEmitter<PanelEvent> for PromptNotesPanel {}
 
 impl Focusable for PromptNotesPanel {
     fn focus_handle(&self, _cx: &App) -> FocusHandle {
-        self.focus_handle.clone()
+        self.note_editor.read(_cx).focus_handle(_cx)
     }
 }
 
