@@ -13010,6 +13010,7 @@ dependencies = [
  "dirs 5.0.1",
  "futures 0.3.31",
  "gpui",
+ "language_model",
  "serde",
  "serde_json",
  "tempfile",
