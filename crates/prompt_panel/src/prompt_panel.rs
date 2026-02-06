@@ -1,11 +1,12 @@
 use anyhow::Result;
 use gpui::{
     actions, Action, App, AsyncWindowContext, Context, Entity, EventEmitter, FocusHandle, Focusable,
-    Render, WeakEntity, Window, Pixels, px, AnyElement,
+    Render, WeakEntity, Window, Pixels, px, AnyElement, MouseDownEvent, Point, Subscription, DismissEvent,
+    deferred, anchored,
 };
 use prompt_studio::{PromptId, PromptStore, Prompt, MemoryService};
 use ui::prelude::*;
-use ui::{ListItem, Button, IconButton};
+use ui::{ListItem, Button, IconButton, ContextMenu};
 use workspace::dock::{DockPosition, Panel, PanelEvent};
 use workspace::Workspace;
 use util::ResultExt;
@@ -37,6 +38,8 @@ pub struct PromptPanel {
     focus_handle: FocusHandle,
     selected_prompt_id: Option<PromptId>,
     width: Option<Pixels>,
+    show_archived: bool,
+    context_menu: Option<(Entity<ContextMenu>, Point<Pixels>, Subscription)>,
 }
 
 impl PromptPanel {
@@ -77,7 +80,13 @@ impl PromptPanel {
         let prompt_store_clone = prompt_store.clone();
         let panel = cx.new(|cx| {
             let focus_handle = cx.focus_handle();
-            cx.on_focus(&focus_handle, window, |_this, _window, cx| {
+            cx.on_focus(&focus_handle, window, |this: &mut Self, _window, cx| {
+                // Reload prompts when panel is focused to catch external file changes
+                if let Some(store) = &this.prompt_store {
+                    store.update(cx, |store, cx| {
+                        store.load_all(cx).log_err();
+                    });
+                }
                 cx.notify();
             }).detach();
 
@@ -94,6 +103,8 @@ impl PromptPanel {
                 focus_handle,
                 selected_prompt_id: None,
                 width: None,
+                show_archived: false,
+                context_menu: None,
             }
         });
 
@@ -160,12 +171,105 @@ impl PromptPanel {
         }
     }
 
+    fn duplicate_prompt(&mut self, prompt_id: PromptId, workspace: &mut Workspace, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(store_entity) = &self.prompt_store else { return };
+        let new_id = store_entity.update(cx, |store, cx| {
+            store.duplicate_prompt(&prompt_id, cx)
+        }).log_err();
+
+        if let Some(new_id) = new_id {
+            self.selected_prompt_id = Some(new_id);
+            self.open_prompt(workspace, new_id, window, cx);
+            cx.notify();
+        }
+    }
+
+    fn toggle_archive_prompt(&mut self, prompt_id: PromptId, cx: &mut Context<Self>) {
+        let Some(store_entity) = &self.prompt_store else { return };
+        store_entity.update(cx, |store, cx| {
+            store.toggle_archived(&prompt_id, cx).log_err();
+        });
+        cx.notify();
+    }
+
+    fn delete_prompt(&mut self, prompt_id: PromptId, cx: &mut Context<Self>) {
+        let Some(store_entity) = &self.prompt_store else { return };
+        store_entity.update(cx, |store, cx| {
+            // For now, delete prompt and its children
+            store.delete_prompt(&prompt_id, true, cx).log_err();
+        });
+        if self.selected_prompt_id == Some(prompt_id) {
+            self.selected_prompt_id = None;
+        }
+        cx.notify();
+    }
+
+    fn deploy_context_menu(&mut self, position: Point<Pixels>, prompt_id: PromptId, is_archived: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let workspace_handle = self.workspace.clone();
+        
+        let context_menu = ContextMenu::build(window, cx, move |menu, _window, _cx| {
+            let workspace_handle1 = workspace_handle.clone();
+            let workspace_handle2 = workspace_handle.clone();
+            let workspace_handle3 = workspace_handle.clone();
+
+            menu.entry("Duplicate", None, move |window, cx| {
+                if let Some(workspace) = workspace_handle1.upgrade() {
+                    workspace.update(cx, |workspace, cx| {
+                        if let Some(panel) = workspace.panel::<PromptPanel>(cx) {
+                            panel.update(cx, |panel, cx| {
+                                panel.duplicate_prompt(prompt_id, workspace, window, cx);
+                            });
+                        }
+                    });
+                }
+            })
+            .entry(if is_archived { "Unarchive" } else { "Archive" }, None, move |_window, cx| {
+                if let Some(workspace) = workspace_handle2.upgrade() {
+                    workspace.update(cx, |workspace, cx| {
+                        if let Some(panel) = workspace.panel::<PromptPanel>(cx) {
+                            panel.update(cx, |panel, cx| {
+                                panel.toggle_archive_prompt(prompt_id, cx);
+                            });
+                        }
+                    });
+                }
+            })
+            .separator()
+            .entry("Delete", None, move |_window, cx| {
+                if let Some(workspace) = workspace_handle3.upgrade() {
+                    workspace.update(cx, |workspace, cx| {
+                        if let Some(panel) = workspace.panel::<PromptPanel>(cx) {
+                            panel.update(cx, |panel, cx| {
+                                panel.delete_prompt(prompt_id, cx);
+                            });
+                        }
+                    });
+                }
+            })
+        });
+
+        cx.focus_view(&context_menu, window);
+        let subscription = cx.subscribe(&context_menu, |this, _, _: &DismissEvent, cx| {
+            this.context_menu.take();
+            cx.notify();
+        });
+        self.context_menu = Some((context_menu, position, subscription));
+        cx.notify();
+    }
+
     fn render_prompt(&self, prompt: &Prompt, depth: u32, cx: &mut Context<Self>) -> AnyElement {
         let prompt_id = prompt.id;
         let is_selected = self.selected_prompt_id == Some(prompt_id);
+        let is_archived = prompt.archived;
         
         let children = self.prompt_store.as_ref()
-            .map(|s| s.read(cx).get_children(&prompt_id).into_iter().cloned().collect::<Vec<_>>())
+            .map(|s| {
+                s.read(cx).get_children(&prompt_id)
+                    .into_iter()
+                    .filter(|p| p.archived == is_archived) // Only show children with same archived status
+                    .cloned()
+                    .collect::<Vec<_>>()
+            })
             .unwrap_or_default();
             
         let has_children = !children.is_empty();
@@ -193,6 +297,9 @@ impl PromptPanel {
                         }
                         cx.notify();
                     }))
+                    .on_secondary_mouse_down(cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                        this.deploy_context_menu(event.position, prompt_id, is_archived, window, cx);
+                    }))
             )
             .children(children.into_iter().map(|child| {
                 self.render_prompt(&child, depth + 1, cx)
@@ -202,6 +309,16 @@ impl PromptPanel {
 
     fn open_prompt(&self, workspace: &mut Workspace, prompt_id: PromptId, window: &mut Window, cx: &mut App) {
         if let Some(store_entity) = &self.prompt_store {
+            // Validate prompt exists before trying to open
+            let prompt_exists = store_entity.read(cx).get_prompt(&prompt_id).is_some();
+            if !prompt_exists {
+                // Prompt was deleted externally, refresh the store
+                store_entity.update(cx, |store, cx| {
+                    store.load_all(cx).log_err();
+                });
+                return;
+            }
+
             // Check if already open
             let mut existing_item = None;
             for item in workspace.items(cx) {
@@ -285,9 +402,20 @@ impl Focusable for PromptPanel {
 
 impl Render for PromptPanel {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let root_prompts = self.prompt_store.as_ref()
-            .map(|s| s.read(cx).root_prompts().into_iter().cloned().collect::<Vec<_>>())
-            .unwrap_or_default();
+        let (root_prompts, archived_prompts) = if let Some(store) = &self.prompt_store {
+            let store = store.read(cx);
+            let root = store.root_prompts().into_iter()
+                .filter(|p| !p.archived)
+                .cloned()
+                .collect::<Vec<_>>();
+            let archived = store.all_prompts()
+                .filter(|p| p.archived)
+                .cloned()
+                .collect::<Vec<_>>();
+            (root, archived)
+        } else {
+            (Vec::new(), Vec::new())
+        };
             
         let prompt_store_exists = self.prompt_store.is_some();
 
@@ -313,11 +441,35 @@ impl Render for PromptPanel {
             )
             .child(
                 div()
+                    .id("prompts-container")
                     .flex_grow()
+                    .overflow_scroll()
                     .when(prompt_store_exists, |this| {
                         this.children(root_prompts.into_iter().map(|prompt| {
                             self.render_prompt(&prompt, 0, cx)
                         }))
+                        .child(
+                            v_flex()
+                                .mt_4()
+                                .child(
+                                    ListItem::new("archived-header")
+                                        .child(
+                                            h_flex()
+                                                .gap_2()
+                                                .child(Icon::new(if self.show_archived { IconName::ChevronDown } else { IconName::ChevronRight }))
+                                                .child(Label::new("Archived").size(LabelSize::Small))
+                                        )
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.show_archived = !this.show_archived;
+                                            cx.notify();
+                                        }))
+                                )
+                                .when(self.show_archived, |this| {
+                                    this.children(archived_prompts.into_iter().map(|prompt| {
+                                        self.render_prompt(&prompt, 0, cx)
+                                    }))
+                                })
+                        )
                     })
                     .when(!prompt_store_exists, |this| {
                         this.p_4().child(
@@ -333,5 +485,14 @@ impl Render for PromptPanel {
                         )
                     })
             )
+            .children(self.context_menu.as_ref().map(|(menu, position, _)| {
+                deferred(
+                    anchored()
+                        .position(*position)
+                        .anchor(gpui::Corner::TopLeft)
+                        .child(menu.clone()),
+                )
+                .with_priority(3)
+            }))
     }
 }

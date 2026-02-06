@@ -1,11 +1,12 @@
 use gpui::{
     App, Context, Entity, EventEmitter, FocusHandle, Focusable, Render, Window,
-    SharedString, WeakEntity, Task,
+    SharedString, WeakEntity, Task, ClickEvent, Styled, InteractiveElement,
 };
 use prompt_studio::{PromptId, PromptStore, LlmService, EnhancementVariant, PromptStoreEvent};
 use ui::prelude::*;
+use ui::Tooltip;
 use workspace::{Item, Workspace};
-use editor::Editor;
+use editor::{Editor, EditorEvent};
 use language::{Buffer, BufferEvent};
 use util::ResultExt;
 use std::time::Duration;
@@ -16,6 +17,8 @@ pub struct PromptEditor {
     prompt_store: Entity<PromptStore>,
     editor: Entity<Editor>,
     buffer: Entity<Buffer>,
+    name_editor: Entity<Editor>,
+    is_editing_name: bool,
     use_memory: bool,
     pending_save: Option<Task<()>>,
 }
@@ -38,11 +41,29 @@ impl PromptEditor {
             Editor::for_buffer(buffer.clone(), None, window, cx)
         });
 
+        let name_editor = cx.new(|cx| {
+            let mut editor = Editor::single_line(window, cx);
+            editor.set_placeholder_text("Enter prompt name...", window, cx);
+            editor
+        });
+
         cx.subscribe(&prompt_store, |this, _store, event, cx| {
-            if let PromptStoreEvent::PromptUpdated(id) = event {
-                if *id == this.prompt_id {
-                    this.sync_from_store(cx);
+            match event {
+                PromptStoreEvent::PromptUpdated(id) => {
+                    if *id == this.prompt_id {
+                        this.sync_from_store(cx);
+                    }
                 }
+                PromptStoreEvent::PromptDeleted(id) => {
+                    if *id == this.prompt_id {
+                        // Prompt was deleted, the editor should close
+                        // For now, just prevent further edits by clearing the buffer
+                        this.buffer.update(cx, |buffer, cx| {
+                            buffer.set_text("[Prompt was deleted]", cx);
+                        });
+                    }
+                }
+                _ => {}
             }
         }).detach();
 
@@ -52,13 +73,24 @@ impl PromptEditor {
             }
         }).detach();
 
+        cx.subscribe_in(&name_editor, window, |this, _editor, event: &EditorEvent, window, cx| {
+            match event {
+                EditorEvent::Blurred => {
+                    this.confirm_name_edit(window, cx);
+                }
+                _ => {}
+            }
+        }).detach();
+
         Self {
             workspace,
             prompt_id,
             prompt_store,
             editor,
             buffer,
-            use_memory: true,
+            name_editor,
+            is_editing_name: false,
+            use_memory: false,
             pending_save: None,
         }
     }
@@ -74,6 +106,55 @@ impl PromptEditor {
     fn toggle_memory(&mut self, cx: &mut Context<Self>) {
         self.use_memory = !self.use_memory;
         cx.notify();
+    }
+
+    fn start_name_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let prompt = self.prompt_store.read(cx).get_prompt(&self.prompt_id).cloned().expect("Prompt not found");
+        self.name_editor.update(cx, |editor, cx| {
+            editor.set_text(prompt.name, window, cx);
+            editor.select_all(&editor::actions::SelectAll, window, cx);
+        });
+        self.is_editing_name = true;
+        self.name_editor.focus_handle(cx).focus(window, cx);
+        cx.notify();
+    }
+
+    fn confirm_name_edit(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+        if !self.is_editing_name {
+            return;
+        }
+        
+        let new_name = self.name_editor.read(cx).text(cx);
+        if !new_name.is_empty() {
+            let prompt_id = self.prompt_id;
+            self.prompt_store.update(cx, |store, cx| {
+                store.update_prompt_name(&prompt_id, new_name, cx).log_err();
+            });
+        }
+        
+        self.is_editing_name = false;
+        cx.notify();
+    }
+
+    fn _cancel_name_edit(&mut self, cx: &mut Context<Self>) {
+        self.is_editing_name = false;
+        cx.notify();
+    }
+
+    fn auto_generate_name(&mut self, cx: &mut App) {
+        let prompt = self.prompt_store.read(cx).get_prompt(&self.prompt_id).cloned().expect("Prompt not found");
+        let prompt_id = self.prompt_id;
+        let prompt_store = self.prompt_store.clone();
+        
+        let task = LlmService::generate_prompt_name(&prompt, cx);
+        
+        cx.spawn(async move |cx| {
+            let new_name = task.await?;
+            prompt_store.update(cx, |store, cx| {
+                store.update_prompt_name(&prompt_id, new_name.trim(), cx)
+            }).log_err();
+            anyhow::Ok(())
+        }).detach_and_log_err(cx);
     }
 
     fn sync_from_store(&mut self, cx: &mut Context<Self>) {
@@ -115,9 +196,9 @@ impl PromptEditor {
         
         cx.spawn(async move |cx| {
             let result = task.await?;
-            let _ = prompt_store.update(cx, |store, cx| {
+            prompt_store.update(cx, |store, cx| {
                 store.create_enhanced_child(&parent_id, result, variant, "default-model", cx)
-            });
+            }).log_err();
             anyhow::Ok(())
         }).detach_and_log_err(cx);
     }
@@ -137,9 +218,9 @@ impl PromptEditor {
         
         cx.spawn(async move |cx| {
             let result = task.await?;
-            let _ = prompt_store.update(cx, |store, cx| {
+            prompt_store.update(cx, |store, cx| {
                 store.create_evolved_child(&parent_id, result, "default-model", cx)
-            });
+            }).log_err();
             anyhow::Ok(())
         }).detach_and_log_err(cx);
     }
@@ -155,16 +236,48 @@ impl PromptEditor {
         cx.spawn(async move |cx| {
             let result = task.await?;
             if let Ok(discussion_result) = serde_json::from_str::<prompt_studio::DiscussionResult>(&result) {
-                let _ = workspace.update(cx, |workspace, cx| {
+                workspace.update(cx, |workspace, cx| {
                     if let Some(panel) = workspace.panel::<prompt_discussion::PromptDiscussionPanel>(cx) {
                         panel.update(cx, |panel, cx| {
                             panel.set_discussion_result(discussion_result, prompt_id, prompt_store, cx);
                         });
                     }
-                });
+                }).log_err();
             }
             anyhow::Ok(())
         }).detach_and_log_err(cx);
+    }
+
+    fn render_name_section(&mut self, prompt_name: String, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.is_editing_name {
+            h_flex()
+                .gap_2()
+                .child(
+                    div()
+                        .w_64()
+                        .child(self.name_editor.clone())
+                )
+        } else {
+            h_flex()
+                .gap_2()
+                .child(
+                    div()
+                        .id("prompt-name-label")
+                        .cursor_pointer()
+                        .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                            this.start_name_edit(window, cx);
+                        }))
+                        .child(Label::new(prompt_name).size(LabelSize::Large))
+                )
+                .child(
+                    IconButton::new("auto-generate-name", IconName::Sparkle)
+                        .icon_size(IconSize::Small)
+                        .tooltip(Tooltip::text("Auto-generate name from content"))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.auto_generate_name(cx);
+                        }))
+                )
+        }
     }
 }
 
@@ -217,7 +330,7 @@ impl Render for PromptEditor {
                     .justify_between()
                     .child(
                         v_flex()
-                            .child(Label::new(prompt.name.clone()).size(LabelSize::Large))
+                            .child(self.render_name_section(prompt.name.clone(), cx))
                             .child(Label::new(format!("Origin: {:?}", prompt.origin)).size(LabelSize::XSmall))
                     )
                     .child(

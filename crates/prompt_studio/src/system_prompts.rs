@@ -63,3 +63,13 @@ Output your findings as a list of short, concise facts.
 Format your output as a JSON object with one key: "memories" (array of strings).
 Do not include any other text.
 "#;
+
+pub const GENERATE_NAME_SYSTEM_PROMPT: &str = r#"
+You are a Prompt Naming Assistant. Your task is to generate a short, descriptive name for the given prompt.
+Rules:
+1. The name should be 2-5 words maximum.
+2. It should capture the essence or main purpose of the prompt.
+3. Use title case (e.g., "Website Dark Mode", "Rust CLI Tool").
+4. DO NOT use quotes, punctuation, or special characters.
+5. Output ONLY the name, nothing else.
+"#;

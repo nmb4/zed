@@ -81,7 +81,7 @@ impl PromptNotesPanel {
                         self.active_prompt_id = Some(prompt_id);
                         self.prompt_store = Some(prompt_store.clone());
                         
-                        self._store_subscription = Some(cx.subscribe(&prompt_store, move |this, _store, event, cx| {
+                        self._store_subscription = Some(cx.subscribe(&prompt_store, move |_this, _store, event, cx| {
                             if let PromptStoreEvent::PromptUpdated(id) = event {
                                 if *id == prompt_id {
                                     cx.notify();

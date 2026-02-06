@@ -21,7 +21,7 @@ pub fn init(cx: &mut App) {
 }
 
 pub struct PromptDiscussionPanel {
-    workspace: WeakEntity<Workspace>,
+    _workspace: WeakEntity<Workspace>,
     focus_handle: FocusHandle,
     active_prompt_id: Option<PromptId>,
     prompt_store: Option<Entity<PromptStore>>,
@@ -36,7 +36,7 @@ impl PromptDiscussionPanel {
         cx: &mut Context<Self>,
     ) -> Self {
         Self {
-            workspace,
+            _workspace: workspace,
             focus_handle: cx.focus_handle(),
             active_prompt_id: None,
             prompt_store: None,
@@ -66,7 +66,7 @@ impl PromptDiscussionPanel {
         self.active_prompt_id = Some(prompt_id);
         self.prompt_store = Some(store.clone());
         
-        self._store_subscription = Some(cx.subscribe(&store, move |this, _store, event, cx| {
+        self._store_subscription = Some(cx.subscribe(&store, move |_this, _store, event, cx| {
             if let PromptStoreEvent::PromptUpdated(id) = event {
                 if *id == prompt_id {
                     cx.notify();

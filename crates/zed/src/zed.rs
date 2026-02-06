@@ -22,11 +22,14 @@ use audio::{AudioSettings, REPLAY_DURATION};
 use breadcrumbs::Breadcrumbs;
 use client::zed_urls;
 use collections::VecDeque;
+// Prompt Studio: Temporarily disabled
+#[allow(unused_imports)]
 use debugger_ui::debugger_panel::DebugPanel;
 use editor::{Editor, MultiBuffer};
 use extension_host::ExtensionStore;
 use feature_flags::{FeatureFlagAppExt as _, PanicFeatureFlag};
 use fs::Fs;
+#[allow(unused_imports)]
 use futures::FutureExt as _;
 use futures::future::Either;
 use futures::{StreamExt, channel::mpsc, select_biased};
@@ -656,7 +659,7 @@ fn show_software_emulation_warning_if_needed(
 }
 
 fn initialize_panels(
-    prompt_builder: Arc<PromptBuilder>,
+    _prompt_builder: Arc<PromptBuilder>,
     window: &mut Window,
     cx: &mut Context<Workspace>,
 ) {
@@ -665,16 +668,18 @@ fn initialize_panels(
         let prompt_panel = prompt_panel::PromptPanel::load(workspace_handle.clone(), cx.clone());
         let prompt_notes_panel = prompt_notes::PromptNotesPanel::load(workspace_handle.clone(), cx.clone());
         let prompt_discussion_panel = prompt_discussion::PromptDiscussionPanel::load(workspace_handle.clone(), cx.clone());
-        let outline_panel = OutlinePanel::load(workspace_handle.clone(), cx.clone());
-        let terminal_panel = TerminalPanel::load(workspace_handle.clone(), cx.clone());
         let git_panel = GitPanel::load(workspace_handle.clone(), cx.clone());
-        let channels_panel =
-            collab_ui::collab_panel::CollabPanel::load(workspace_handle.clone(), cx.clone());
-        let notification_panel = collab_ui::notification_panel::NotificationPanel::load(
-            workspace_handle.clone(),
-            cx.clone(),
-        );
-        let debug_panel = DebugPanel::load(workspace_handle.clone(), cx);
+
+        // Prompt Studio: Disabled panels not needed for prompt engineering workflow
+        // let outline_panel = OutlinePanel::load(workspace_handle.clone(), cx.clone());
+        // let terminal_panel = TerminalPanel::load(workspace_handle.clone(), cx.clone());
+        // let channels_panel =
+        //     collab_ui::collab_panel::CollabPanel::load(workspace_handle.clone(), cx.clone());
+        // let notification_panel = collab_ui::notification_panel::NotificationPanel::load(
+        //     workspace_handle.clone(),
+        //     cx.clone(),
+        // );
+        // let debug_panel = DebugPanel::load(workspace_handle.clone(), cx);
 
         async fn add_panel_when_ready(
             panel_task: impl Future<Output = anyhow::Result<Entity<impl workspace::Panel>>> + 'static,
@@ -696,14 +701,16 @@ fn initialize_panels(
             add_panel_when_ready(prompt_panel, workspace_handle.clone(), cx.clone()),
             add_panel_when_ready(prompt_notes_panel, workspace_handle.clone(), cx.clone()),
             add_panel_when_ready(prompt_discussion_panel, workspace_handle.clone(), cx.clone()),
-            add_panel_when_ready(outline_panel, workspace_handle.clone(), cx.clone()),
-            add_panel_when_ready(terminal_panel, workspace_handle.clone(), cx.clone()),
             add_panel_when_ready(git_panel, workspace_handle.clone(), cx.clone()),
-            add_panel_when_ready(channels_panel, workspace_handle.clone(), cx.clone()),
-            add_panel_when_ready(notification_panel, workspace_handle.clone(), cx.clone()),
-            add_panel_when_ready(debug_panel, workspace_handle.clone(), cx.clone()),
-            initialize_agent_panel(workspace_handle.clone(), prompt_builder, cx.clone()).map(|r| r.log_err()),
-            initialize_agents_panel(workspace_handle, cx.clone()).map(|r| r.log_err())
+            // Prompt Studio: Disabled panels
+            // add_panel_when_ready(outline_panel, workspace_handle.clone(), cx.clone()),
+            // add_panel_when_ready(terminal_panel, workspace_handle.clone(), cx.clone()),
+            // add_panel_when_ready(channels_panel, workspace_handle.clone(), cx.clone()),
+            // add_panel_when_ready(notification_panel, workspace_handle.clone(), cx.clone()),
+            // add_panel_when_ready(debug_panel, workspace_handle.clone(), cx.clone()),
+            // Prompt Studio: Keep AI panels disabled until we integrate them
+            // initialize_agent_panel(workspace_handle.clone(), prompt_builder, cx.clone()).map(|r| r.log_err()),
+            // initialize_agents_panel(workspace_handle, cx.clone()).map(|r| r.log_err())
         );
 
         anyhow::Ok(())
@@ -711,6 +718,8 @@ fn initialize_panels(
     .detach();
 }
 
+// Prompt Studio: Temporarily disabled AI panel functions
+#[allow(dead_code)]
 fn setup_or_teardown_ai_panel<P: Panel>(
     workspace: &mut Workspace,
     window: &mut Window,
@@ -747,6 +756,7 @@ fn setup_or_teardown_ai_panel<P: Panel>(
     }
 }
 
+#[allow(dead_code)]
 async fn initialize_agent_panel(
     workspace_handle: WeakEntity<Workspace>,
     prompt_builder: Arc<PromptBuilder>,
@@ -793,6 +803,7 @@ async fn initialize_agent_panel(
     anyhow::Ok(())
 }
 
+#[allow(dead_code)]
 async fn initialize_agents_panel(
     workspace_handle: WeakEntity<Workspace>,
     mut cx: AsyncWindowContext,

@@ -1,7 +1,7 @@
 use anyhow::{Result, anyhow};
 use gpui::{App, Task};
 use language_model::{LanguageModelRegistry, LanguageModelRequest, MessageContent, Role, LanguageModelRequestMessage};
-use crate::{Prompt, EnhancementVariant, ENHANCE_ALLROUNDER_SYSTEM_PROMPT, ENHANCE_DESTRUCTURE_SYSTEM_PROMPT, ENHANCE_CREATIVE_SYSTEM_PROMPT, EVOLVE_SYSTEM_PROMPT, DISCUSS_SYSTEM_PROMPT, MEMORY_EXTRACTION_SYSTEM_PROMPT};
+use crate::{Prompt, EnhancementVariant, ENHANCE_ALLROUNDER_SYSTEM_PROMPT, ENHANCE_DESTRUCTURE_SYSTEM_PROMPT, ENHANCE_CREATIVE_SYSTEM_PROMPT, EVOLVE_SYSTEM_PROMPT, DISCUSS_SYSTEM_PROMPT, MEMORY_EXTRACTION_SYSTEM_PROMPT, GENERATE_NAME_SYSTEM_PROMPT};
 use futures::StreamExt;
 
 pub struct LlmService;
@@ -46,6 +46,13 @@ impl LlmService {
         cx: &mut App,
     ) -> Task<Result<String>> {
         Self::perform_request(MEMORY_EXTRACTION_SYSTEM_PROMPT, &prompt.content, cx)
+    }
+
+    pub fn generate_prompt_name(
+        prompt: &Prompt,
+        cx: &mut App,
+    ) -> Task<Result<String>> {
+        Self::perform_request(GENERATE_NAME_SYSTEM_PROMPT, &prompt.content, cx)
     }
 
     fn perform_request(
