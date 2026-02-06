@@ -170,49 +170,55 @@ impl Render for PromptDiscussionPanel {
             )
             .child(
                 if let Some(result) = &self.discussion_result {
-                    v_flex()
+                    div()
+                        .id("discussion-scroll")
                         .flex_grow()
+                        .overflow_y_scroll()
                         .child(
                             v_flex()
-                                .p_2()
-                                .child(Label::new("Suggestions").size(LabelSize::Small).color(Color::Muted))
-                                .children(result.suggestions.iter().enumerate().map(|(i, s)| {
-                                    h_flex()
-                                        .p_1()
-                                        .justify_between()
-                                        .child(Label::new(s.content.clone()).size(LabelSize::XSmall))
-                                        .child(
-                                            IconButton::new(("add-s", i), IconName::Plus)
-                                                .when(s.added_to_notes, |b| b.disabled(true))
-                                                .on_click(cx.listener(move |this, _, _, cx| {
-                                                    this.add_suggestion_to_notes(i, cx);
-                                                }))
-                                        )
-                                }))
-                        )
-                        .child(
-                            v_flex()
-                                .p_2()
-                                .child(Label::new("Questions").size(LabelSize::Small).color(Color::Muted))
-                                .children(result.questions.iter().enumerate().map(|(i, q)| {
+                                .child(
                                     v_flex()
-                                        .p_1()
-                                        .child(Label::new(q.content.clone()).size(LabelSize::XSmall))
-                                        .child(
+                                        .p_2()
+                                        .child(Label::new("Suggestions").size(LabelSize::Small).color(Color::Muted))
+                                        .children(result.suggestions.iter().enumerate().map(|(i, s)| {
                                             h_flex()
-                                                .child(div().child(Label::new("Answer...").size(LabelSize::XSmall))) // TODO: real input
+                                                .p_1()
+                                                .justify_between()
+                                                .child(Label::new(s.content.clone()).size(LabelSize::XSmall))
                                                 .child(
-                                                    IconButton::new(("add-q", i), IconName::Plus)
-                                                        .when(q.added_to_notes, |b| b.disabled(true))
+                                                    IconButton::new(("add-s", i), IconName::Plus)
+                                                        .when(s.added_to_notes, |b| b.disabled(true))
                                                         .on_click(cx.listener(move |this, _, _, cx| {
-                                                            this.add_question_to_notes(i, "User answer".to_string(), cx);
+                                                            this.add_suggestion_to_notes(i, cx);
                                                         }))
                                                 )
-                                        )
-                                }))
+                                        }))
+                                )
+                                .child(
+                                    v_flex()
+                                        .p_2()
+                                        .child(Label::new("Questions").size(LabelSize::Small).color(Color::Muted))
+                                        .children(result.questions.iter().enumerate().map(|(i, q)| {
+                                            v_flex()
+                                                .p_1()
+                                                .child(Label::new(q.content.clone()).size(LabelSize::XSmall))
+                                                .child(
+                                                    h_flex()
+                                                        .child(div().child(Label::new("Answer...").size(LabelSize::XSmall))) // TODO: real input
+                                                        .child(
+                                                            IconButton::new(("add-q", i), IconName::Plus)
+                                                                .when(q.added_to_notes, |b| b.disabled(true))
+                                                                .on_click(cx.listener(move |this, _, _, cx| {
+                                                                    this.add_question_to_notes(i, "User answer".to_string(), cx);
+                                                                }))
+                                                        )
+                                                )
+                                        }))
+                                )
                         )
                 } else {
                     div()
+                        .id("no-discussion")
                         .p_4()
                         .child(Label::new("No discussion active. Click 'Discuss' in the editor.").size(LabelSize::XSmall).color(Color::Muted))
                 }

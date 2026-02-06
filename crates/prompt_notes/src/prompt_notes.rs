@@ -189,7 +189,9 @@ impl Render for PromptNotesPanel {
             )
             .child(
                 div()
+                    .id("notes-list")
                     .flex_grow()
+                    .overflow_y_scroll()
                     .children(notes.iter().map(|note| {
                         v_flex()
                             .p_2()
@@ -202,7 +204,7 @@ impl Render for PromptNotesPanel {
                                     .child(Label::new(format!("{:?}", note.note_type)).size(LabelSize::XSmall).color(Color::Muted))
                             )
                     }))
-                    .when(notes.is_empty(), |this: Div| {
+                    .when(notes.is_empty(), |this| {
                         this.child(
                             div()
                                 .p_4()
