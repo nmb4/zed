@@ -158,7 +158,7 @@ impl Panel for PromptNotesPanel {
     }
 
     fn activation_priority(&self) -> u32 {
-        1
+        11
     }
 }
 

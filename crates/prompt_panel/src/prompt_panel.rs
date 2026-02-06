@@ -215,7 +215,7 @@ impl Panel for PromptPanel {
     }
 
     fn activation_priority(&self) -> u32 {
-        1
+        10
     }
 }
 
