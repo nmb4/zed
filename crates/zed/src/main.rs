@@ -1455,6 +1455,10 @@ pub(crate) async fn restorable_workspace_locations(
 fn init_paths() -> HashMap<io::ErrorKind, Vec<&'static Path>> {
     [
         paths::config_dir(),
+        paths::data_dir(),
+        paths::state_dir(),
+        paths::prompts_dir(),
+        paths::text_threads_dir(),
         paths::extensions_dir(),
         paths::languages_dir(),
         paths::debug_adapters_dir(),
