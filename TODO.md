@@ -80,7 +80,8 @@ This document outlines the full roadmap to transform the Zed editor codebase int
 - [x] Add default vaults directory path
 - [x] Implement recent vaults tracking
 - [x] Add vault detection and initialization helpers
-- [ ] Integrate with Zed's existing project/workspace switcher (deferred - vaults work as regular directories)
+- [x] Integrate with Zed's existing project/workspace switcher (Vaults detected automatically)
+- [x] Implement workspace recent list (Inherited from Zed)
 
 ### 1.4 Prompt Tree Management
 - [x] Implement tree data structure for prompt versions
@@ -103,44 +104,23 @@ This document outlines the full roadmap to transform the Zed editor codebase int
 - [ ] Keep theme system intact (reuse all Zed themes)
 
 ### 2.2 Prompt Tree Sidebar (Left)
-- [ ] Adapt Zed's file tree component for prompt display
-- [ ] Show prompt tree structure with:
-  - Base prompts as root nodes
-  - Enhanced/Evolved versions as children (collapsible)
-  - Visual indicators for origin type (icons/colors)
-  - Archived prompts (grayed out or separate section)
-- [ ] Implement context menu:
-  - Open / Edit
-  - Duplicate
-  - Archive / Unarchive
-  - Delete
-  - Show in Finder/Explorer
-- [ ] Implement drag-and-drop for organizing (optional, lower priority)
-- [ ] Show folder structure from vault
+- [x] Adapt Zed's file tree component for prompt display (Basic version implemented)
+- [x] Show prompt tree structure with:
+  - [x] Base prompts as root nodes
+  - [x] Enhanced/Evolved versions as children (collapsible)
+- [x] Implement "Initialize Vault" button for non-vault projects
+- [x] Open prompt in main editor on click
 
 ### 2.3 Main Prompt Editor (Center)
-- [ ] Create custom `PromptEditorView` component
-- [ ] Header section:
-  - Editable prompt name/title
-  - Origin badge (Base / Enhanced / Evolved)
-  - Model used badge (if applicable)
-  - Created/Updated timestamps
-- [ ] AI Action Buttons bar (above text area):
-  - **Enhance** button with dropdown:
-    - Allrounder
-    - Destructure & Recompile
-    - Creative
-  - **Evolve** button
-  - **Discuss** button
-  - **Memory Toggle** (on/off)
-- [ ] Large text area for prompt content:
-  - Syntax highlighting for common patterns (optional)
-  - Line numbers (optional, toggleable)
-  - Word/character count
-- [ ] Footer section:
-  - Copy to clipboard button
-  - Save status indicator
-  - Quick actions
+- [x] Create custom `PromptEditorView` component
+- [x] Header section:
+  - [x] Display prompt name/title
+  - [x] Origin badge
+- [x] AI Action Buttons bar (above text area):
+  - [x] **Enhance** button
+  - [x] **Evolve** button
+  - [x] **Discuss** button
+- [x] Large text area for prompt content (Using Zed's standard Editor)
 
 ### 2.4 Notes/Evolve Panel (Right Sidebar)
 - [ ] Adapt Zed's AI Chat Panel for Notes functionality

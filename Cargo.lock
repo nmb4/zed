@@ -12907,6 +12907,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "prompt_editor"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "editor",
+ "gpui",
+ "language",
+ "prompt_studio",
+ "serde",
+ "serde_json",
+ "theme",
+ "ui",
+ "util",
+ "workspace",
+]
+
+[[package]]
 name = "prompt_panel"
 version = "0.1.0"
 dependencies = [
@@ -12915,6 +12932,7 @@ dependencies = [
  "db",
  "gpui",
  "menu",
+ "prompt_editor",
  "prompt_studio",
  "serde",
  "serde_json",

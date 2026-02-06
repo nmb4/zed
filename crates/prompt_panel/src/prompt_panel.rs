@@ -73,6 +73,28 @@ impl PromptPanel {
         })
     }
 
+    fn init_vault(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+        let Some(workspace) = self.workspace.upgrade() else { return };
+        let project = workspace.read(cx).project().read(cx);
+        let Some(worktree) = project.visible_worktrees(cx).next() else { return };
+        let worktree = worktree.read(cx);
+        let abs_path = worktree.abs_path();
+        
+        match prompt_studio::init_vault(&abs_path, worktree.root_name_str()) {
+            Ok(_) => {
+                if let Ok(mut store) = PromptStore::new(abs_path.to_path_buf()) {
+                    if store.load_all().is_ok() {
+                        self.prompt_store = Some(Arc::new(store));
+                        cx.notify();
+                    }
+                }
+            }
+            Err(e) => {
+                eprintln!("Failed to initialize vault: {}", e);
+            }
+        }
+    }
+
     fn render_prompt(&self, prompt: &Prompt, depth: u32, cx: &mut Context<Self>) -> AnyElement {
         let prompt_id = prompt.id;
         let is_selected = self.selected_prompt_id == Some(prompt_id);
@@ -97,8 +119,17 @@ impl PromptPanel {
                             .child(Icon::new(if has_children { IconName::Folder } else { IconName::File }))
                             .child(Label::new(prompt.name.clone()))
                     )
-                    .on_click(cx.listener(move |this, _event, _window, cx| {
+                    .on_click(cx.listener(move |this, _event, window, cx| {
                         this.selected_prompt_id = Some(prompt_id);
+                        if let Some(workspace) = this.workspace.upgrade() {
+                            let prompt_store = this.prompt_store.clone().unwrap();
+                            workspace.update(cx, |workspace, cx| {
+                                let editor = cx.new(|cx| {
+                                    prompt_editor::PromptEditor::new(prompt_id, prompt_store, window, cx)
+                                });
+                                workspace.add_item_to_active_pane(Box::new(editor), None, true, window, cx);
+                            });
+                        }
                         cx.notify();
                     }))
             )
@@ -199,9 +230,9 @@ impl Render for PromptPanel {
                                 .child(Label::new("No vault detected in this project.").size(LabelSize::XSmall))
                                 .child(
                                     Button::new("init-vault", "Initialize Vault")
-                                        .on_click(|_, _, _| {
-                                            // TODO: Init vault
-                                        })
+                                        .on_click(cx.listener(|this, _event, window, cx| {
+                                            this.init_vault(window, cx);
+                                        }))
                                 )
                         )
                     })

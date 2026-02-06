@@ -17,6 +17,7 @@ collections.workspace = true
 db.workspace = true
 gpui.workspace = true
 menu.workspace = true
+prompt_editor = { path = "../prompt_editor" }
 prompt_studio = { path = "../prompt_studio" }
 serde.workspace = true
 serde_json.workspace = true
