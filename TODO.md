@@ -432,9 +432,9 @@ This document outlines the full roadmap to transform the Zed editor codebase int
 
 ### New Feature Requests
 - [ ] Editor softwrap enabled by default for the prompt editor
-- [ ] Show which model was used for enhance and evolve actions:
-  - [ ] In the prompt editor
-  - [ ] In the prompt panel list
+- [x] Show which model was used for enhance and evolve actions:
+  - [x] In the prompt editor
+  - [x] In the prompt panel list
 - [ ] Improve the visuals of the prompt sidepanel:
   - [ ] Remove the file icons for the prompts
   - [ ] Add indentation line from the file tree project panel
