@@ -130,38 +130,50 @@ impl PromptEditor {
         // Get user-configured models from settings
         let settings = AllLanguageModelSettings::get_global(cx);
 
-        // Collect all model names that are explicitly configured in user settings
-        let mut configured_model_ids: Vec<String> = Vec::new();
+        // Build lookup of configured models by provider
+        // Map provider_id string to list of configured model names
+        let mut configured_models_by_provider: std::collections::HashMap<String, Vec<String>> = std::collections::HashMap::new();
 
-        // Check each provider's available_models setting
         if !settings.anthropic.available_models.is_empty() {
-            configured_model_ids.extend(settings.anthropic.available_models.iter().map(|m| format!("anthropic/{}", m.name)));
+            configured_models_by_provider.insert("anthropic".to_string(), settings.anthropic.available_models.iter().map(|m| m.name.to_string()).collect());
         }
         if !settings.open_router.available_models.is_empty() {
-            configured_model_ids.extend(settings.open_router.available_models.iter().map(|m| format!("open_router/{}", m.name)));
+            configured_models_by_provider.insert("openrouter".to_string(), settings.open_router.available_models.iter().map(|m| m.name.to_string()).collect());
         }
         if !settings.openai.available_models.is_empty() {
-            configured_model_ids.extend(settings.openai.available_models.iter().map(|m| format!("openai/{}", m.name)));
+            configured_models_by_provider.insert("openai".to_string(), settings.openai.available_models.iter().map(|m| m.name.to_string()).collect());
         }
         if !settings.ollama.available_models.is_empty() {
-            configured_model_ids.extend(settings.ollama.available_models.iter().map(|m| format!("ollama/{}", m.name)));
+            configured_models_by_provider.insert("ollama".to_string(), settings.ollama.available_models.iter().map(|m| m.name.to_string()).collect());
         }
         if !settings.mistral.available_models.is_empty() {
-            configured_model_ids.extend(settings.mistral.available_models.iter().map(|m| format!("mistral/{}", m.name)));
+            configured_models_by_provider.insert("mistral".to_string(), settings.mistral.available_models.iter().map(|m| m.name.to_string()).collect());
         }
         if !settings.deepseek.available_models.is_empty() {
-            configured_model_ids.extend(settings.deepseek.available_models.iter().map(|m| format!("deepseek/{}", m.name)));
+            configured_models_by_provider.insert("deepseek".to_string(), settings.deepseek.available_models.iter().map(|m| m.name.to_string()).collect());
         }
         if !settings.google.available_models.is_empty() {
-            configured_model_ids.extend(settings.google.available_models.iter().map(|m| format!("google/{}", m.name)));
+            configured_models_by_provider.insert("google".to_string(), settings.google.available_models.iter().map(|m| m.name.to_string()).collect());
         }
 
         // If user has configured specific models, filter to only show those
-        if !configured_model_ids.is_empty() {
+        if !configured_models_by_provider.is_empty() {
             all_models.into_iter()
                 .filter(|model| {
-                    let model_id = format!("{}/{}", model.provider_id().0, model.id().0);
-                    configured_model_ids.contains(&model_id)
+                    let provider_id = model.provider_id().0.to_string();
+                    let model_id = model.id().0.to_string();
+
+                    // Check if this provider has configured models
+                    if let Some(configured_models) = configured_models_by_provider.get(&provider_id) {
+                        // Check if this model matches any configured model
+                        // For OpenRouter, model_id is like "anthropic/claude-3.5-sonnet"
+                        // but config might have "claude-3.5-sonnet", so we check suffix match
+                        configured_models.iter().any(|configured| {
+                            &model_id == configured || model_id.ends_with(configured)
+                        })
+                    } else {
+                        false
+                    }
                 })
                 .collect()
         } else {

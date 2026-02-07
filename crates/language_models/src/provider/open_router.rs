@@ -208,14 +208,14 @@ impl LanguageModelProvider for OpenRouterLanguageModelProvider {
             });
         }
 
-        for settings_model in &settings_models {
+        for settings_model in settings_models {
             if let Some(pos) = models_from_api
                 .iter()
                 .position(|m| m.name == settings_model.name)
             {
-                models_from_api[pos] = settings_model.clone();
+                models_from_api[pos] = settings_model;
             } else {
-                models_from_api.push(settings_model.clone());
+                models_from_api.push(settings_model);
             }
         }
 
@@ -226,7 +226,12 @@ impl LanguageModelProvider for OpenRouterLanguageModelProvider {
     }
 
     fn is_authenticated(&self, cx: &App) -> bool {
-        self.state.read(cx).is_authenticated()
+        // Consider OpenRouter authenticated if either:
+        // 1. We have an API key (can fetch models from API)
+        // 2. The user has configured available_models in settings (will use those)
+        let has_api_key = self.state.read(cx).is_authenticated();
+        let has_configured_models = !Self::settings(cx).available_models.is_empty();
+        has_api_key || has_configured_models
     }
 
     fn authenticate(&self, cx: &mut App) -> Task<Result<(), AuthenticateError>> {
