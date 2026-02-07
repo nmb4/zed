@@ -162,14 +162,14 @@ This document outlines the full roadmap to transform the Zed editor codebase int
 ## Phase 3: AI Integration
 
 ### 3.1 AI Provider Setup
-- [ ] Reuse Zed's AI provider infrastructure
-- [ ] Ensure OpenRouter support (for model variety)
-- [ ] Implement model selector dropdown in UI
+- [x] Reuse Zed's AI provider infrastructure
+- [x] Ensure OpenRouter support (for model variety)
+- [x] Implement model selector dropdown in UI
 - [ ] Settings panel for API keys configuration
 - [ ] Model presets per feature (e.g., different model for Enhance vs Evolve)
 
 ### 3.2 System Prompts (Meta-Prompting)
-- [ ] Create system prompt templates as constants/config:
+- [x] Create system prompt templates as constants/config:
   
   **Enhance - Allrounder:**
   - Fix typos and grammar
@@ -209,26 +209,26 @@ This document outlines the full roadmap to transform the Zed editor codebase int
 - [ ] Store system prompts in configurable location (allow user customization later)
 
 ### 3.3 Enhance Feature
-- [ ] Implement `enhance_prompt(prompt, variant, model, use_memory)` function
-- [ ] Send prompt + system prompt to selected AI model
-- [ ] Parse response and create new child prompt
+- [x] Implement `enhance_prompt(prompt, variant, model, use_memory)` function
+- [x] Send prompt + system prompt to selected AI model
+- [x] Parse response and create new child prompt
 - [ ] Handle streaming response (show progress)
-- [ ] Error handling (API failures, rate limits)
-- [ ] UI: Show loading state on button, display result
+- [x] Error handling (API failures, rate limits)
+- [x] UI: Show loading state on button, display result
 
 ### 3.4 Evolve Feature
-- [ ] Implement `evolve_prompt(prompt, notes, model, use_memory)` function
-- [ ] Gather all notes for the prompt
-- [ ] Send prompt + notes + system prompt to AI
-- [ ] Create new child prompt from result
-- [ ] UI: Require at least one note before enabling Evolve button
+- [x] Implement `evolve_prompt(prompt, notes, model, use_memory)` function
+- [x] Gather all notes for the prompt
+- [x] Send prompt + notes + system prompt to AI
+- [x] Create new child prompt from result
+- [x] UI: Require at least one note before enabling Evolve button
 
 ### 3.5 Discuss Feature
-- [ ] Implement `discuss_prompt(prompt, model, use_memory)` function
-- [ ] Send prompt + system prompt to AI
-- [ ] Parse structured response (suggestions + questions)
-- [ ] Display in Discussion Results panel
-- [ ] Allow adding items to Notes with one click
+- [x] Implement `discuss_prompt(prompt, model, use_memory)` function
+- [x] Send prompt + system prompt to AI
+- [x] Parse structured response (suggestions + questions)
+- [x] Display in Discussion Results panel
+- [x] Allow adding items to Notes with one click
 
 ### 3.6 Response Handling
 - [ ] Implement streaming text display (typewriter effect)
@@ -429,6 +429,14 @@ This document outlines the full roadmap to transform the Zed editor codebase int
 ---
 
 ## Current Bugs & Issues (Priority)
+
+### New Feature Requests
+- [ ] Editor softwrap enabled by default for the prompt editor
+- [ ] Show in the editor somewhere which model was used for enhance and evolve actions
+- [ ] Improve the visuals of the prompt sidepanel:
+  - [ ] Remove the file icons for the prompts
+  - [ ] Add indentation line from the file tree project panel
+- [ ] Make the inline AI edit request feature from the default text buffer editor available in the prompt editor too
 
 ### File Sync Issues
 - [ ] Prompt panel doesn't update when files are deleted via file tree
