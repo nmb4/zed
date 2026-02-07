@@ -29,7 +29,7 @@ impl MemoryService {
     fn on_prompt_changed(&mut self, id: PromptId, store: Entity<PromptStore>, cx: &mut Context<Self>) {
         let prompt = store.read(cx).get_prompt(&id).cloned();
         if let Some(prompt) = prompt {
-            let task = LlmService::extract_memories(&prompt, cx);
+            let task = LlmService::extract_memories(&prompt, None, cx);
             cx.spawn(async move |_this, _cx| {
                 let result = task.await.log_err();
                 if let Some(result) = result {

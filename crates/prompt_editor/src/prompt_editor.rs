@@ -10,6 +10,10 @@ use editor::{Editor, EditorEvent};
 use language::{Buffer, BufferEvent};
 use util::ResultExt;
 use std::time::Duration;
+use std::sync::Arc;
+use language_model::{LanguageModel, LanguageModelRegistry};
+use language_models::AllLanguageModelSettings;
+use settings::Settings;
 
 pub struct PromptEditor {
     workspace: WeakEntity<Workspace>,
@@ -21,6 +25,9 @@ pub struct PromptEditor {
     is_editing_name: bool,
     use_memory: bool,
     pending_save: Option<Task<()>>,
+    is_processing: bool,
+    status_message: Option<String>,
+    selected_model: Option<Arc<dyn LanguageModel>>,
 }
 
 impl PromptEditor {
@@ -82,6 +89,11 @@ impl PromptEditor {
             }
         }).detach();
 
+        let selected_model = LanguageModelRegistry::global(cx)
+            .read(cx)
+            .default_model()
+            .map(|configured| configured.model);
+
         Self {
             workspace,
             prompt_id,
@@ -92,6 +104,9 @@ impl PromptEditor {
             is_editing_name: false,
             use_memory: false,
             pending_save: None,
+            is_processing: false,
+            status_message: None,
+            selected_model,
         }
     }
 
@@ -106,6 +121,66 @@ impl PromptEditor {
     fn toggle_memory(&mut self, cx: &mut Context<Self>) {
         self.use_memory = !self.use_memory;
         cx.notify();
+    }
+
+    fn available_models(&self, cx: &App) -> Vec<Arc<dyn LanguageModel>> {
+        let registry = LanguageModelRegistry::global(cx).read(cx);
+        let all_models: Vec<Arc<dyn LanguageModel>> = registry.available_models(cx).collect();
+
+        // Get user-configured models from settings
+        let settings = AllLanguageModelSettings::get_global(cx);
+
+        // Collect all model names that are explicitly configured in user settings
+        let mut configured_model_ids: Vec<String> = Vec::new();
+
+        // Check each provider's available_models setting
+        if !settings.anthropic.available_models.is_empty() {
+            configured_model_ids.extend(settings.anthropic.available_models.iter().map(|m| format!("anthropic/{}", m.name)));
+        }
+        if !settings.open_router.available_models.is_empty() {
+            configured_model_ids.extend(settings.open_router.available_models.iter().map(|m| format!("open_router/{}", m.name)));
+        }
+        if !settings.openai.available_models.is_empty() {
+            configured_model_ids.extend(settings.openai.available_models.iter().map(|m| format!("openai/{}", m.name)));
+        }
+        if !settings.ollama.available_models.is_empty() {
+            configured_model_ids.extend(settings.ollama.available_models.iter().map(|m| format!("ollama/{}", m.name)));
+        }
+        if !settings.mistral.available_models.is_empty() {
+            configured_model_ids.extend(settings.mistral.available_models.iter().map(|m| format!("mistral/{}", m.name)));
+        }
+        if !settings.deepseek.available_models.is_empty() {
+            configured_model_ids.extend(settings.deepseek.available_models.iter().map(|m| format!("deepseek/{}", m.name)));
+        }
+        if !settings.google.available_models.is_empty() {
+            configured_model_ids.extend(settings.google.available_models.iter().map(|m| format!("google/{}", m.name)));
+        }
+
+        // If user has configured specific models, filter to only show those
+        if !configured_model_ids.is_empty() {
+            all_models.into_iter()
+                .filter(|model| {
+                    let model_id = format!("{}/{}", model.provider_id().0, model.id().0);
+                    configured_model_ids.contains(&model_id)
+                })
+                .collect()
+        } else {
+            // No user configuration, return all available models
+            all_models
+        }
+    }
+
+    fn set_selected_model(&mut self, model: Arc<dyn LanguageModel>, cx: &mut Context<Self>) {
+        log::info!("Selected model changed to: {} (provider: {})", model.name().0, model.provider_id().0);
+        self.selected_model = Some(model);
+        cx.notify();
+    }
+
+    fn selected_model_name(&self) -> String {
+        self.selected_model
+            .as_ref()
+            .map(|m| m.name().0.to_string())
+            .unwrap_or_else(|| "Default".to_string())
     }
 
     fn start_name_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -145,9 +220,10 @@ impl PromptEditor {
         let prompt = self.prompt_store.read(cx).get_prompt(&self.prompt_id).cloned().expect("Prompt not found");
         let prompt_id = self.prompt_id;
         let prompt_store = self.prompt_store.clone();
-        
-        let task = LlmService::generate_prompt_name(&prompt, cx);
-        
+        let selected_model = self.selected_model.clone();
+
+        let task = LlmService::generate_prompt_name(&prompt, selected_model, cx);
+
         cx.spawn(async move |cx| {
             let new_name = task.await?;
             prompt_store.update(cx, |store, cx| {
@@ -187,65 +263,192 @@ impl PromptEditor {
         }));
     }
 
-    pub fn enhance(&mut self, variant: EnhancementVariant, cx: &mut App) {
-        let prompt = self.prompt_store.read(cx).get_prompt(&self.prompt_id).cloned().expect("Prompt not found");
-        let task = LlmService::enhance_prompt(&prompt, variant, cx);
-        
-        let prompt_store = self.prompt_store.clone();
-        let parent_id = self.prompt_id;
-        
-        cx.spawn(async move |cx| {
-            let result = task.await?;
-            prompt_store.update(cx, |store, cx| {
-                store.create_enhanced_child(&parent_id, result, variant, "default-model", cx)
-            }).log_err();
-            anyhow::Ok(())
-        }).detach_and_log_err(cx);
-    }
-
-    pub fn evolve(&mut self, cx: &mut App) {
-        let prompt = self.prompt_store.read(cx).get_prompt(&self.prompt_id).cloned().expect("Prompt not found");
-        let notes = self.prompt_store.read(cx).get_notes(&self.prompt_id).map(|n| n.to_vec()).unwrap_or_default();
-        
-        if notes.is_empty() {
+    pub fn enhance(&mut self, variant: EnhancementVariant, cx: &mut Context<Self>) {
+        if self.is_processing {
+            log::warn!("Enhance called while already processing");
             return;
         }
-        
-        let task = LlmService::evolve_prompt(&prompt, &notes, cx);
-        
+
+        let prompt = self.prompt_store.read(cx).get_prompt(&self.prompt_id).cloned().expect("Prompt not found");
+        log::info!("Starting enhance for prompt '{}' (id: {:?}) with variant {:?}", prompt.name, prompt.id, variant);
+
+        let model_name = self.selected_model_name();
+        log::debug!("Using model: {}", model_name);
+
+        self.is_processing = true;
+        self.status_message = Some("Enhancing prompt...".to_string());
+        cx.notify();
+
+        let selected_model = self.selected_model.clone();
+        let task = LlmService::enhance_prompt(&prompt, variant, selected_model, cx);
+
         let prompt_store = self.prompt_store.clone();
         let parent_id = self.prompt_id;
-        
-        cx.spawn(async move |cx| {
-            let result = task.await?;
-            prompt_store.update(cx, |store, cx| {
-                store.create_evolved_child(&parent_id, result, "default-model", cx)
+
+        cx.spawn(async move |this, cx| {
+            log::debug!("Enhance task started, awaiting LLM response...");
+            let result = task.await;
+            log::info!("Enhance task completed with result: {}", if result.is_ok() { "Ok" } else { "Err" });
+
+            this.update(cx, |this, cx| {
+                this.is_processing = false;
+                match result {
+                    Ok(enhanced_content) => {
+                        log::info!("Enhance successful, content length: {} chars", enhanced_content.len());
+                        this.status_message = Some("Prompt enhanced!".to_string());
+                        prompt_store.update(cx, |store, cx| {
+                            log::debug!("Creating enhanced child prompt for parent {:?}", parent_id);
+                            store.create_enhanced_child(&parent_id, enhanced_content, variant, &model_name, cx)
+                        }).log_err();
+                    }
+                    Err(error) => {
+                        log::error!("Enhance failed: {}", error);
+                        this.status_message = Some(format!("Error: {}", error));
+                    }
+                }
+                cx.notify();
             }).log_err();
+
             anyhow::Ok(())
-        }).detach_and_log_err(cx);
+        }).detach();
     }
 
-    pub fn discuss(&mut self, cx: &mut App) {
+    pub fn evolve(&mut self, cx: &mut Context<Self>) {
+        if self.is_processing {
+            log::warn!("Evolve called while already processing");
+            return;
+        }
+
         let prompt = self.prompt_store.read(cx).get_prompt(&self.prompt_id).cloned().expect("Prompt not found");
-        let task = LlmService::discuss_prompt(&prompt, cx);
-        
+        let notes = self.prompt_store.read(cx).get_notes(&self.prompt_id).map(|n| n.to_vec()).unwrap_or_default();
+        log::info!("Starting evolve for prompt '{}' (id: {:?}) with {} notes", prompt.name, prompt.id, notes.len());
+
+        if notes.is_empty() {
+            log::warn!("Evolve called but no notes exist for prompt {:?}", self.prompt_id);
+            self.status_message = Some("Add at least one note before evolving".to_string());
+            cx.notify();
+            self.clear_status_message_after_delay(cx);
+            return;
+        }
+
+        let model_name = self.selected_model_name();
+        log::debug!("Using model: {}", model_name);
+        let selected_model = self.selected_model.clone();
+
+        self.is_processing = true;
+        self.status_message = Some("Evolving prompt...".to_string());
+        cx.notify();
+
+        let task = LlmService::evolve_prompt(&prompt, &notes, selected_model, cx);
+
+        let prompt_store = self.prompt_store.clone();
+        let parent_id = self.prompt_id;
+
+        cx.spawn(async move |this, cx| {
+            log::debug!("Evolve task started, awaiting LLM response...");
+            let result = task.await;
+            log::info!("Evolve task completed with result: {}", if result.is_ok() { "Ok" } else { "Err" });
+
+            this.update(cx, |this, cx| {
+                this.is_processing = false;
+                match result {
+                    Ok(evolved_content) => {
+                        log::info!("Evolve successful, content length: {} chars", evolved_content.len());
+                        this.status_message = Some("Prompt evolved!".to_string());
+                        prompt_store.update(cx, |store, cx| {
+                            log::debug!("Creating evolved child prompt for parent {:?}", parent_id);
+                            store.create_evolved_child(&parent_id, evolved_content, &model_name, cx)
+                        }).log_err();
+                    }
+                    Err(error) => {
+                        log::error!("Evolve failed: {}", error);
+                        this.status_message = Some(format!("Error: {}", error));
+                    }
+                }
+                cx.notify();
+            }).log_err();
+
+            anyhow::Ok(())
+        }).detach();
+    }
+
+    pub fn discuss(&mut self, cx: &mut Context<Self>) {
+        if self.is_processing {
+            log::warn!("Discuss called while already processing");
+            return;
+        }
+
+        let prompt = self.prompt_store.read(cx).get_prompt(&self.prompt_id).cloned().expect("Prompt not found");
+        log::info!("Starting discuss for prompt '{}' (id: {:?})", prompt.name, prompt.id);
+
+        let model_name = self.selected_model_name();
+        log::debug!("Using model: {}", model_name);
+        let selected_model = self.selected_model.clone();
+
+        self.is_processing = true;
+        self.status_message = Some("Analyzing prompt...".to_string());
+        cx.notify();
+
+        let task = LlmService::discuss_prompt(&prompt, selected_model, cx);
+
         let prompt_id = self.prompt_id;
         let workspace = self.workspace.clone();
         let prompt_store = self.prompt_store.clone();
-        
-        cx.spawn(async move |cx| {
-            let result = task.await?;
-            if let Ok(discussion_result) = serde_json::from_str::<prompt_studio::DiscussionResult>(&result) {
-                workspace.update(cx, |workspace, cx| {
-                    if let Some(panel) = workspace.panel::<prompt_discussion::PromptDiscussionPanel>(cx) {
-                        panel.update(cx, |panel, cx| {
-                            panel.set_discussion_result(discussion_result, prompt_id, prompt_store, cx);
-                        });
+
+        cx.spawn(async move |this, cx| {
+            log::debug!("Discuss task started, awaiting LLM response...");
+            let result = task.await;
+            log::info!("Discuss task completed with result: {}", if result.is_ok() { "Ok" } else { "Err" });
+
+            this.update(cx, |this, cx| {
+                this.is_processing = false;
+                match result {
+                    Ok(discussion_text) => {
+                        log::info!("Discuss successful, response length: {} chars", discussion_text.len());
+                        log::debug!("Discussion response: {:.200}...", discussion_text);
+
+                        match serde_json::from_str::<prompt_studio::DiscussionResult>(&discussion_text) {
+                            Ok(discussion_result) => {
+                                log::info!("Successfully parsed discussion result with {} suggestions and {} questions",
+                                    discussion_result.suggestions.len(), discussion_result.questions.len());
+                                this.status_message = Some("Analysis complete!".to_string());
+                                workspace.update(cx, |workspace, cx| {
+                                    if let Some(panel) = workspace.panel::<prompt_discussion::PromptDiscussionPanel>(cx) {
+                                        panel.update(cx, |panel, cx| {
+                                            panel.set_discussion_result(discussion_result, prompt_id, prompt_store, cx);
+                                        });
+                                    } else {
+                                        log::warn!("PromptDiscussionPanel not found in workspace");
+                                    }
+                                }).log_err();
+                            }
+                            Err(parse_err) => {
+                                log::error!("Failed to parse discussion result as JSON: {}", parse_err);
+                                log::error!("Raw response: {}", discussion_text);
+                                this.status_message = Some("Error: Invalid response format".to_string());
+                            }
+                        }
                     }
-                }).log_err();
-            }
+                    Err(error) => {
+                        log::error!("Discuss failed: {}", error);
+                        this.status_message = Some(format!("Error: {}", error));
+                    }
+                }
+                cx.notify();
+            }).log_err();
+
             anyhow::Ok(())
-        }).detach_and_log_err(cx);
+        }).detach();
+    }
+
+    fn clear_status_message_after_delay(&mut self, cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(Duration::from_secs(3)).await;
+            this.update(cx, |this, cx| {
+                this.status_message = None;
+                cx.notify();
+            }).log_err();
+        }).detach();
     }
 
     fn render_name_section(&mut self, prompt_name: String, cx: &mut Context<Self>) -> impl IntoElement {
@@ -347,15 +550,35 @@ impl Render for PromptEditor {
                                             }))
                                     )
                             )
-                            .child(
-                                ui::PopoverMenu::new("enhance-menu")
-                                    .trigger(Button::new("enhance", "Enhance"))
+                            .child({
+                                let this = this.clone();
+                                ui::PopoverMenu::new("model-selector")
+                                    .trigger(Button::new("model-select", self.selected_model_name()).disabled(self.is_processing))
                                     .menu(move |window, cx| {
                                         let this = this.clone();
+                                        let models = this.clone().upgrade().map(|e| e.read(cx).available_models(cx)).unwrap_or_default();
                                         Some(ui::ContextMenu::build(window, cx, move |menu, _window, _cx| {
-                                            let this_1 = this.clone();
-                                            let this_2 = this.clone();
-                                            let this_3 = this.clone();
+                                            models.iter().fold(menu, |menu, model| {
+                                                let model_clone = model.clone();
+                                                let this_weak = this.clone();
+                                                menu.entry(model.name().0.to_string(), None, move |_, cx| {
+                                                    this_weak.update(cx, |this, cx| {
+                                                        this.set_selected_model(model_clone.clone(), cx);
+                                                    }).log_err();
+                                                })
+                                            })
+                                        }))
+                                    })
+                            })
+                            .child({
+                                ui::PopoverMenu::new("enhance-menu")
+                                    .trigger(Button::new("enhance", "Enhance").disabled(self.is_processing))
+                                    .menu(move |window, cx| {
+                                        let this_for_menu = this.clone();
+                                        Some(ui::ContextMenu::build(window, cx, move |menu, _window, _cx| {
+                                            let this_1 = this_for_menu.clone();
+                                            let this_2 = this_for_menu.clone();
+                                            let this_3 = this_for_menu;
                                             menu.entry("Allrounder", None, move |_, cx| {
                                                 this_1.update(cx, |this: &mut Self, cx| this.enhance(EnhancementVariant::Allrounder, cx)).log_err();
                                             })
@@ -367,15 +590,17 @@ impl Render for PromptEditor {
                                             })
                                         }))
                                     })
-                            )
+                            })
                             .child(
                                 Button::new("evolve", "Evolve")
+                                    .disabled(self.is_processing)
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.evolve(cx);
                                     }))
                             )
                             .child(
                                 Button::new("discuss", "Discuss")
+                                    .disabled(self.is_processing)
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.discuss(cx);
                                     }))
@@ -388,5 +613,23 @@ impl Render for PromptEditor {
                     .p_4()
                     .child(self.editor.clone())
             )
+            .when(self.is_processing || self.status_message.is_some(), |this| {
+                this.child(
+                    h_flex()
+                        .p_2()
+                        .border_t_1()
+                        .border_color(cx.theme().colors().border)
+                        .child(
+                            h_flex()
+                                .gap_2()
+                                .when(self.is_processing, |this| {
+                                    this.child(Label::new("Processing...").size(LabelSize::Small))
+                                })
+                                .when_some(self.status_message.clone(), |this, msg| {
+                                    this.child(Label::new(msg).size(LabelSize::Small).color(Color::Muted))
+                                })
+                        )
+                )
+            })
     }
 }

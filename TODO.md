@@ -111,25 +111,25 @@ This document outlines the full roadmap to transform the Zed editor codebase int
   - [x] Enhanced/Evolved versions as children (collapsible)
 - [x] Implement "Initialize Vault" button for non-vault projects
 - [x] Open prompt in main editor on click
-- [ ] Right-click context menu for prompt items:
-  - [ ] Duplicate prompt
-  - [ ] Archive prompt
-  - [ ] Delete prompt (with confirmation)
-- [ ] Collapsible "Archived" section (or separate Archive panel)
-- [ ] Handle file deletions from file tree (sync with PromptStore)
+- [x] Right-click context menu for prompt items:
+  - [x] Duplicate prompt
+  - [x] Archive prompt
+  - [x] Delete prompt (with confirmation)
+- [x] Collapsible "Archived" section (or separate Archive panel)
+- [ ] Handle file deletions from file tree (sync with PromptStore - basic logic exists but needs testing)
 
 ### 2.3 Main Prompt Editor (Center)
 - [x] Create custom `PromptEditorView` component
 - [x] Header section:
   - [x] Display prompt name/title
-  - [ ] Editable prompt name (inline edit)
-  - [ ] "Auto-generate name" button (AI-powered, uses prompt content)
+  - [x] Editable prompt name (inline edit)
+  - [x] "Auto-generate name" button (AI-powered, uses prompt content)
   - [x] Origin badge
 - [x] AI Action Buttons bar (above text area):
   - [x] **Enhance** button
   - [x] **Evolve** button
   - [x] **Discuss** button
-  - [ ] Memory toggle (default OFF until feature is implemented)
+  - [x] Memory toggle (default OFF until feature is implemented)
 - [x] Large text area for prompt content (Using Zed's standard Editor)
 - [x] Auto-save on edit (500ms debounce)
 
@@ -137,14 +137,14 @@ This document outlines the full roadmap to transform the Zed editor codebase int
 - [x] Adapt Zed's AI Chat Panel for Notes functionality (Basic version implemented)
 - [x] Display list of notes for current prompt (scrollable history)
 - [ ] Each note item:
-  - Content text
-  - Type indicator (manual, suggestion, answered question)
-  - Edit button (inline editing)
-  - Delete button
+  - [x] Content text
+  - [x] Type indicator (manual, suggestion, answered question)
+  - [ ] Edit button (inline editing)
+  - [ ] Delete button
 - [ ] Bottom input area:
-  - Text input field for new notes
-  - Send/Add button (or Enter key)
-- [x] Clear all notes button
+  - [x] Text input field for new notes
+  - [x] Send/Add button (or Enter key)
+- [ ] Clear all notes button (Method exists but no UI button yet)
 - [x] "Evolve with these notes" button (alternative trigger)
 
 ### 2.5 Discussion Results Panel
@@ -153,8 +153,8 @@ This document outlines the full roadmap to transform the Zed editor codebase int
   - [x] **Suggestions & Improvements** list
     - [x] Each with "Add to Notes" button
   - [x] **Questions** list
-    - [x] Each with text input for answer
-    - [x] "Add to Notes" button (adds Q+A pair)
+    - [x] Each with "Add to Notes" button (adds Q+A pair)
+    - [ ] Real text input for answer (currently uses "User answer" placeholder)
 - [ ] "Add All Selected to Notes" batch action
 
 ---
