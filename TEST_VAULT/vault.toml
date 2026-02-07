@@ -1,3 +1,4 @@
 name = "TEST_VAULT"
 version = 1
 git_auto_commit = true
+default_model = "openrouter/openrouter/free"

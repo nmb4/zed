@@ -6,6 +6,7 @@ use prompt_studio::{PromptId, PromptStore, LlmService, EnhancementVariant, Promp
 use ui::prelude::*;
 use ui::Tooltip;
 use workspace::{Item, Workspace};
+use workspace::item::ItemEvent;
 use editor::{Editor, EditorEvent};
 use language::{Buffer, BufferEvent};
 use util::ResultExt;
@@ -63,11 +64,7 @@ impl PromptEditor {
                 }
                 PromptStoreEvent::PromptDeleted(id) => {
                     if *id == this.prompt_id {
-                        // Prompt was deleted, the editor should close
-                        // For now, just prevent further edits by clearing the buffer
-                        this.buffer.update(cx, |buffer, cx| {
-                            buffer.set_text("[Prompt was deleted]", cx);
-                        });
+                        cx.emit(ItemEvent::CloseItem);
                     }
                 }
                 _ => {}
@@ -212,15 +209,17 @@ impl PromptEditor {
             .unwrap_or_else(|| "Default".to_string())
     }
 
-    fn start_name_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let prompt = self.prompt_store.read(cx).get_prompt(&self.prompt_id).cloned().expect("Prompt not found");
-        self.name_editor.update(cx, |editor, cx| {
-            editor.set_text(prompt.name, window, cx);
-            editor.select_all(&editor::actions::SelectAll, window, cx);
-        });
-        self.is_editing_name = true;
-        self.name_editor.focus_handle(cx).focus(window, cx);
-        cx.notify();
+    pub fn start_name_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let prompt = self.prompt_store.read(cx).get_prompt(&self.prompt_id).cloned();
+        if let Some(prompt) = prompt {
+            self.name_editor.update(cx, |editor, cx| {
+                editor.set_text(prompt.name, window, cx);
+                editor.select_all(&editor::actions::SelectAll, window, cx);
+            });
+            self.is_editing_name = true;
+            self.name_editor.focus_handle(cx).focus(window, cx);
+            cx.notify();
+        }
     }
 
     fn confirm_name_edit(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
@@ -513,7 +512,7 @@ impl PromptEditor {
     }
 }
 
-impl EventEmitter<workspace::pane::Event> for PromptEditor {}
+impl EventEmitter<ItemEvent> for PromptEditor {}
 
 impl Focusable for PromptEditor {
     fn focus_handle(&self, _cx: &App) -> FocusHandle {
@@ -522,11 +521,11 @@ impl Focusable for PromptEditor {
 }
 
 impl Item for PromptEditor {
-    type Event = workspace::pane::Event;
+    type Event = ItemEvent;
 
     fn tab_content_text(&self, _detail: usize, cx: &App) -> SharedString {
-        let prompt = self.prompt_store.read(cx).get_prompt(&self.prompt_id).expect("Prompt not found");
-        prompt.name.clone().into()
+        let prompt = self.prompt_store.read(cx).get_prompt(&self.prompt_id);
+        prompt.map(|p| p.name.clone().into()).unwrap_or_else(|| "[Deleted]".into())
     }
 
     fn telemetry_event_text(&self) -> Option<&'static str> {
@@ -548,8 +547,18 @@ impl Item for PromptEditor {
 
 impl Render for PromptEditor {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let prompt = self.prompt_store.read(cx).get_prompt(&self.prompt_id).cloned().expect("Prompt not found");
+        let prompt = self.prompt_store.read(cx).get_prompt(&self.prompt_id).cloned();
         let this = cx.entity().downgrade();
+
+        if prompt.is_none() {
+            return v_flex()
+                .size_full()
+                .items_center()
+                .justify_center()
+                .child(Label::new("Prompt not found or deleted").color(Color::Muted))
+                .into_any_element();
+        }
+        let prompt = prompt.unwrap();
 
         v_flex()
             .size_full()
@@ -678,5 +687,6 @@ impl Render for PromptEditor {
                         )
                 )
             })
+            .into_any_element()
     }
 }

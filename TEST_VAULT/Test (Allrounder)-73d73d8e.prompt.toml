@@ -1,0 +1,14 @@
+[prompt]
+id = "73d73d8e-bbe2-4df7-af5d-a968bf9b3d5d"
+name = "Test (Allrounder)"
+content = """
+
+
+Write a landing page for my company, Stardive."""
+created_at = "2026-02-07T20:43:42.389677Z"
+updated_at = "2026-02-07T20:43:42.389677Z"
+parent_id = "34a6db63-3cc8-4490-869c-79300b29f483"
+origin = "enhanced"
+enhancement_variant = "allrounder"
+model_used = "Free Router (OpenRouter)"
+archived = false

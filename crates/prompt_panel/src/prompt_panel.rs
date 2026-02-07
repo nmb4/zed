@@ -2,16 +2,37 @@ use anyhow::Result;
 use gpui::{
     actions, Action, App, AsyncWindowContext, Context, Entity, EventEmitter, FocusHandle, Focusable,
     Render, WeakEntity, Window, Pixels, px, AnyElement, MouseDownEvent, Point, Subscription, DismissEvent,
-    deferred, anchored,
+    deferred, anchored, Task,
 };
 use prompt_studio::{PromptId, PromptStore, Prompt, MemoryService};
 use ui::prelude::*;
-use ui::{ListItem, Button, IconButton, ContextMenu};
+use ui::{ListItem, Button, IconButton, ContextMenu, Tooltip};
 use workspace::dock::{DockPosition, Panel, PanelEvent};
 use workspace::Workspace;
 use util::ResultExt;
+use strum::{EnumIter, IntoEnumIterator, VariantNames};
 
 actions!(prompt_panel, [ToggleFocus, NewPrompt]);
+
+#[derive(EnumIter, VariantNames)]
+#[strum(serialize_all = "title_case")]
+enum DeleteCancel {
+    Delete,
+    Cancel,
+}
+
+fn prompt<T>(
+    msg: &str,
+    detail: Option<&str>,
+    window: &mut Window,
+    cx: &mut App,
+) -> Task<anyhow::Result<T>>
+where
+    T: IntoEnumIterator + VariantNames + 'static,
+{
+    let rx = window.prompt(gpui::PromptLevel::Info, msg, detail, T::VARIANTS, cx);
+    cx.spawn(async move |_| Ok(T::iter().nth(rx.await?).unwrap()))
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PromptPanelView {
@@ -257,6 +278,7 @@ impl PromptPanel {
             let workspace_handle1 = workspace_handle.clone();
             let workspace_handle2 = workspace_handle.clone();
             let workspace_handle3 = workspace_handle.clone();
+            let workspace_handle4 = workspace_handle.clone();
 
             menu.entry("Duplicate", None, move |window, cx| {
                 if let Some(workspace) = workspace_handle1.upgrade() {
@@ -269,8 +291,35 @@ impl PromptPanel {
                     });
                 }
             })
-            .entry(if is_archived { "Unarchive" } else { "Archive" }, None, move |_window, cx| {
+            .entry("Rename", None, move |window, cx| {
                 if let Some(workspace) = workspace_handle2.upgrade() {
+                    workspace.update(cx, |workspace, cx| {
+                        if let Some(panel) = workspace.panel::<PromptPanel>(cx) {
+                            panel.update(cx, |this, cx| {
+                                this.open_prompt(workspace, prompt_id, window, cx);
+                                
+                                // Find the editor and start renaming
+                                let editor = workspace.items(cx).find_map(|item| {
+                                    let editor = item.downcast::<prompt_editor::PromptEditor>()?;
+                                    if editor.read(cx).prompt_id() == prompt_id {
+                                        Some(editor)
+                                    } else {
+                                        None
+                                    }
+                                });
+
+                                if let Some(editor) = editor {
+                                    editor.update(cx, |editor, cx| {
+                                        editor.start_name_edit(window, cx);
+                                    });
+                                }
+                            });
+                        }
+                    });
+                }
+            })
+            .entry(if is_archived { "Unarchive" } else { "Archive" }, None, move |_window, cx| {
+                if let Some(workspace) = workspace_handle3.upgrade() {
                     workspace.update(cx, |workspace, cx| {
                         if let Some(panel) = workspace.panel::<PromptPanel>(cx) {
                             panel.update(cx, |panel, cx| {
@@ -281,15 +330,27 @@ impl PromptPanel {
                 }
             })
             .separator()
-            .entry("Delete", None, move |_window, cx| {
-                if let Some(workspace) = workspace_handle3.upgrade() {
-                    workspace.update(cx, |workspace, cx| {
-                        if let Some(panel) = workspace.panel::<PromptPanel>(cx) {
-                            panel.update(cx, |panel, cx| {
-                                panel.delete_prompt(prompt_id, cx);
+            .entry("Delete", None, move |window, cx| {
+                if let Some(workspace) = workspace_handle4.upgrade() {
+                    let task = prompt::<DeleteCancel>(
+                        "Delete Prompt?",
+                        Some("This will also delete all child prompts. This action cannot be undone."),
+                        window,
+                        cx,
+                    );
+                    cx.spawn(async move |cx| {
+                        if let Ok(DeleteCancel::Delete) = task.await {
+                            let _ = cx.update(|cx| {
+                                workspace.update(cx, |workspace, cx| {
+                                    if let Some(panel) = workspace.panel::<PromptPanel>(cx) {
+                                        panel.update(cx, |panel, cx| {
+                                            panel.delete_prompt(prompt_id, cx);
+                                        });
+                                    }
+                                });
                             });
                         }
-                    });
+                    }).detach();
                 }
             })
         });
@@ -332,6 +393,7 @@ impl PromptPanel {
                 ListItem::new(ElementId::NamedInteger("prompt".into(), prompt_id.0.as_u128() as u64))
                     .inset(true)
                     .toggle_state(is_selected)
+                    .tooltip(Tooltip::text(format!("Created: {}", prompt.created_at.format("%Y-%m-%d %H:%M:%S"))))
                     .child(
                         h_flex()
                             .gap_2()
