@@ -1,0 +1,23 @@
+[prompt]
+id = "10c406cb-8763-4b57-a760-67366f01f9d1"
+name = "Test (Allrounder)"
+content = """
+Create a compelling, conversion-focused landing page for my company, Stardive.
+
+To craft the most effective page, please provide the following details:
+1.  **Industry & Core Business:** What does Stardive do? (e.g., SaaS, e-commerce, consulting, product-based)
+2.  **Primary Target Audience:** Who are you trying to reach? (e.g., small business owners, tech professionals, parents)
+3.  **Key Offerings/Products:** What is the main product, service, or solution you are promoting on this page?
+4.  **Unique Value Proposition (UVP):** What is the main benefit or problem you solve that makes you different? (e.g., "Save 10 hours a week," "The most secure platform," "Affordable luxury")
+5.  **Desired Tone & Style:** What feeling should the page convey? (e.g., professional and trustworthy, innovative and cutting-edge, friendly and approachable, bold and disruptive)
+6.  **Primary Call to Action (CTA):** What is the single most important action you want visitors to take? (e.g., "Start Free Trial," "Book a Demo," "Shop Now," "Learn More")
+7.  **Any Specific Elements:** Are there must-have sections? (e.g., customer testimonials, pricing table, feature list, team bios, FAQ)
+
+Based on your answers, I will generate a complete landing page copy, including a headline, subheadline, key benefits, supporting details, and a strong CTA, all structured for maximum impact."""
+created_at = "2026-02-07T18:38:32.754225Z"
+updated_at = "2026-02-07T18:38:32.754225Z"
+parent_id = "34a6db63-3cc8-4490-869c-79300b29f483"
+origin = "enhanced"
+enhancement_variant = "allrounder"
+model_used = "Step Flash (OpenRouter)"
+archived = false

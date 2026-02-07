@@ -1,0 +1,11 @@
+[prompt]
+id = "c01737c4-81f4-4b37-b669-6ade7d7c6282"
+name = "Test (Allrounder)"
+content = "Write a professional landing page for my company, Stardive, that introduces the brand, highlights its offerings, and includes a clear call‑to‑action, with sections such as a headline, sub‑headline, body copy, features, benefits, testimonials, and a prominent CTA button."
+created_at = "2026-02-07T18:45:05.795954Z"
+updated_at = "2026-02-07T18:45:05.795954Z"
+parent_id = "34a6db63-3cc8-4490-869c-79300b29f483"
+origin = "enhanced"
+enhancement_variant = "allrounder"
+model_used = "Solar Pro 3 (free)"
+archived = false

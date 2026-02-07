@@ -77,7 +77,6 @@ impl PromptPanel {
             }
         }
 
-        let prompt_store_clone = prompt_store.clone();
         let panel = cx.new(|cx| {
             let focus_handle = cx.focus_handle();
             cx.on_focus(&focus_handle, window, |this: &mut Self, _window, cx| {
@@ -90,7 +89,7 @@ impl PromptPanel {
                 cx.notify();
             }).detach();
 
-            if let Some(store) = &prompt_store_clone {
+            if let Some(store) = &prompt_store {
                 cx.subscribe(store, |_this, _store, _event, cx| {
                     cx.notify();
                 }).detach();
@@ -98,7 +97,7 @@ impl PromptPanel {
 
             Self {
                 workspace: weak_workspace,
-                prompt_store: prompt_store_clone,
+                prompt_store,
                 _memory_service: memory_service,
                 focus_handle,
                 selected_prompt_id: None,
@@ -122,8 +121,8 @@ impl PromptPanel {
 
     fn init_vault(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
         let Some(workspace_handle) = self.workspace.upgrade() else { return };
-        let panel_handle = cx.entity().clone();
-        
+        let panel_handle = cx.entity().downgrade();
+
         workspace_handle.update(cx, |workspace, cx| {
             let project = workspace.project().read(cx);
             let Some(worktree) = project.visible_worktrees(cx).next() else { return };
@@ -139,14 +138,16 @@ impl PromptPanel {
                             store.load_all(cx).log_err();
                         });
                         
-                        panel_handle.update(cx, |this, cx| {
-                            cx.subscribe(&store_entity, |_this, _store, _event, cx| {
+                        if let Some(panel) = panel_handle.upgrade() {
+                            panel.update(cx, |this, cx| {
+                                cx.subscribe(&store_entity, |_this, _store, _event, cx| {
+                                    cx.notify();
+                                }).detach();
+
+                                this.prompt_store = Some(store_entity);
                                 cx.notify();
-                            }).detach();
-                            
-                            this.prompt_store = Some(store_entity);
-                            cx.notify();
-                        });
+                            });
+                        }
                     }
                 }
                 Err(e) => {
@@ -261,7 +262,7 @@ impl PromptPanel {
         let prompt_id = prompt.id;
         let is_selected = self.selected_prompt_id == Some(prompt_id);
         let is_archived = prompt.archived;
-        
+
         let children = self.prompt_store.as_ref()
             .map(|s| {
                 s.read(cx).get_children(&prompt_id)
@@ -271,10 +272,15 @@ impl PromptPanel {
                     .collect::<Vec<_>>()
             })
             .unwrap_or_default();
-            
+
         let has_children = !children.is_empty();
 
         let depth_px = px(depth as f32 * 12.0);
+
+        // Build label with model info if available
+        let model_suffix = prompt.model_used.as_ref()
+            .map(|model| format!(" • {}", model.split('/').next_back().unwrap_or(model)))
+            .unwrap_or_default();
 
         v_flex()
             .child(
@@ -286,7 +292,14 @@ impl PromptPanel {
                             .gap_2()
                             .child(div().w(depth_px))
                             .child(Icon::new(if has_children { IconName::Folder } else { IconName::File }))
-                            .child(Label::new(prompt.name.clone()))
+                            .child(
+                                h_flex()
+                                    .gap_1()
+                                    .child(Label::new(prompt.name.clone()))
+                                    .when(!model_suffix.is_empty(), |this| {
+                                        this.child(Label::new(model_suffix).size(LabelSize::XSmall).color(Color::Muted))
+                                    })
+                            )
                     )
                     .on_click(cx.listener(move |this, _event, window, cx| {
                         this.selected_prompt_id = Some(prompt_id);

@@ -101,8 +101,8 @@ This document outlines the full roadmap to transform the Zed editor codebase int
 - [ ] Rename app to "Prompt Studio" (window title, about, etc.)
 - [ ] Update app icon and branding assets
 - [ ] Modify main window layout for Prompt Studio use case
-- [ ] Keep theme system intact (reuse all Zed themes)
-- [ ] Disable/hide unused sidebar panel buttons (keep only: Prompt panels, Project file panel, Git panel)
+- [x] Keep theme system intact (reuse all Zed themes)
+- [x] Disable/hide unused sidebar panel buttons (keep only: Prompt panels, Project file panel, Git panel)
 
 ### 2.2 Prompt Tree Sidebar (Left)
 - [x] Adapt Zed's file tree component for prompt display (Basic version implemented)
@@ -432,11 +432,13 @@ This document outlines the full roadmap to transform the Zed editor codebase int
 
 ### New Feature Requests
 - [ ] Editor softwrap enabled by default for the prompt editor
-- [ ] Show in the editor somewhere which model was used for enhance and evolve actions
+- [ ] Show which model was used for enhance and evolve actions:
+  - [ ] In the prompt editor
+  - [ ] In the prompt panel list
 - [ ] Improve the visuals of the prompt sidepanel:
   - [ ] Remove the file icons for the prompts
   - [ ] Add indentation line from the file tree project panel
-- [ ] Make the inline AI edit request feature from the default text buffer editor available in the prompt editor too
+- [ ] ~~Make the inline AI edit request feature from the default text buffer editor available in the prompt editor too~~ (HOLD for now)
 
 ### File Sync Issues
 - [ ] Prompt panel doesn't update when files are deleted via file tree
@@ -445,19 +447,19 @@ This document outlines the full roadmap to transform the Zed editor codebase int
   - May need to subscribe to file watcher events or validate prompt existence on access
 
 ### UI/UX Issues
-- [ ] Memory toggle should default to OFF until feature is properly implemented and tested
-- [ ] Prompt name should be editable in the prompt editor header
+- [x] Memory toggle should default to OFF until feature is properly implemented and tested
+- [x] Prompt name should be editable in the prompt editor header
   - Add inline edit capability for prompt name
   - Add "Auto-generate name" button next to name (generates from prompt content via AI)
-- [ ] Add right-click context menu for prompt list items in Prompt Library Panel
+- [x] Add right-click context menu for prompt list items in Prompt Library Panel
   - Duplicate prompt option
   - Archive prompt option
   - Delete prompt option (with confirmation)
-- [ ] Implement Archive functionality
+- [x] Implement Archive functionality
   - Archived prompts should not be deleted, just hidden
   - Add collapsible "Archived" section in prompt panel (or separate Archive panel)
   - Allow unarchiving from archive section
-- [ ] Disable/hide unused sidebar panel buttons
+- [x] Disable/hide unused sidebar panel buttons
   - Keep: Prompt panels, Project file panel, Git panel
   - Hide/disable: Other panels not needed for Prompt Studio
 
@@ -478,4 +480,3 @@ This document outlines the full roadmap to transform the Zed editor codebase int
 - Ignore for now: collaboration, remote dev, LSP, debugger, existing prompt_store
 - Reuse: file tree, AI panel, themes, project switcher, settings infrastructure
 - TOML format chosen for human readability
-- Cross-platform support inherited from Zed

@@ -1,0 +1,11 @@
+[prompt]
+id = "580a0c39-ee8f-408c-99c6-f36ef10e4937"
+name = "Test (Creative)"
+content = "Craft an enchanting digital sanctuary where creativity takes flight, blending whimsical visuals with intuitive flow, inviting users into a universe where Stardive’s essence pulses through every interaction, weaving narratives that inspire wonder and connection, while offering a seamless bridge between imagination and action, tailored to reflect your brand’s vibrant soul with poetic precision. The brand is STARDIVE."
+created_at = "2026-02-07T19:09:25.740280Z"
+updated_at = "2026-02-07T19:09:54.262357Z"
+parent_id = "34a6db63-3cc8-4490-869c-79300b29f483"
+origin = "enhanced"
+enhancement_variant = "creative"
+model_used = "LFM2.5 Thinking (ollama)"
+archived = false

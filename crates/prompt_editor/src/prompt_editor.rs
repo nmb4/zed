@@ -534,7 +534,15 @@ impl Render for PromptEditor {
                     .child(
                         v_flex()
                             .child(self.render_name_section(prompt.name.clone(), cx))
-                            .child(Label::new(format!("Origin: {:?}", prompt.origin)).size(LabelSize::XSmall))
+                            .child(
+                                h_flex()
+                                    .gap_1()
+                                    .child(Label::new(format!("Origin: {:?}", prompt.origin)).size(LabelSize::XSmall))
+                                    .when_some(prompt.model_used.as_ref(), |this, model| {
+                                        let short_model = model.split('/').next_back().unwrap_or(model).to_string();
+                                        this.child(Label::new(format!("• Model: {}", short_model)).size(LabelSize::XSmall).color(Color::Muted))
+                                    })
+                            )
                     )
                     .child(
                         h_flex()
