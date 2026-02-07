@@ -362,4 +362,11 @@ impl PromptStore {
     pub fn prompt_count(&self) -> usize {
         self.prompts.len()
     }
+
+    /// Update the default model for the vault
+    pub fn update_default_model(&mut self, model_id: String, _cx: &mut Context<Self>) -> Result<()> {
+        self.vault.config.default_model = Some(model_id);
+        self.save_config()?;
+        Ok(())
+    }
 }

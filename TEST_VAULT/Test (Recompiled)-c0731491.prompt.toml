@@ -1,0 +1,35 @@
+[prompt]
+id = "c0731491-6263-4f0d-935d-92c55c922ae7"
+name = "Test (Recompiled)"
+content = """
+**Role:** You are an expert marketing copywriter and landing page designer.
+
+**Context:** You are creating a high-converting landing page for a company named "Stardive." The page's primary goal is to capture visitor interest, clearly communicate value, and drive a specific, desired action (e.g., a sign-up, purchase, or contact). The brand's identity, industry, target audience, and unique value proposition have not been specified.
+
+**Task:** Write the complete, ready-to-publish copy and content structure for Stardive's landing page. This includes:
+1.  A compelling headline and sub-headline.
+2.  A clear statement of the problem Stardive solves.
+3.  A description of Stardive's solution and key benefits.
+4.  Social proof elements (e.g., testimonials, client logos, trust badges).
+5.  A strong, unambiguous call-to-action (CTA).
+6.  A concise "how it works" or features section.
+7.  A final reinforcement of value and secondary CTA.
+
+**Constraints & Required Information:**
+To complete this task effectively, you **must** first receive the following specific details from the user. Do not invent or assume any of the following:
+*   **Industry & Product/Service:** What does Stardive actually do? (e.g., SaaS, e-commerce, consulting, physical product)
+*   **Target Audience:** Who are the ideal customers? (e.g., "small business owners," "enterprise IT managers," "new parents")
+*   **Primary Goal:** What is the single most important action you want a visitor to take? (e.g., "Start a free trial," "Book a demo," "Buy now," "Download the whitepaper")
+*   **Unique Value Proposition (UVP):** What makes Stardive different or better than alternatives? (1-2 sentences)
+*   **Brand Voice:** What is the desired tone? (e.g., professional and authoritative, friendly and approachable, innovative and disruptive)
+*   **Key Differentiators:** List 2-3 main features or benefits that set Stardive apart.
+*   **Existing Assets:** Are there specific testimonials, case study results, or partner logos to include?
+
+**Output Format:** Provide the full landing page copy, structured with clear section headings (e.g., "Hero," "Problem," "Solution," "Social Proof," "Features," "Final CTA"). Wait for the user to supply the required information listed in the Constraints section before generating the final content."""
+created_at = "2026-02-07T20:12:01.308917Z"
+updated_at = "2026-02-07T20:12:32.128577Z"
+parent_id = "34a6db63-3cc8-4490-869c-79300b29f483"
+origin = "enhanced"
+enhancement_variant = "destructure_recompile"
+model_used = "Step Flash (OpenRouter)"
+archived = true

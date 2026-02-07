@@ -12,11 +12,17 @@ workspace = true
 path = "src/prompt_panel.rs"
 
 [dependencies]
+agent = { path = "../agent" }
+agent_ui = { path = "../agent_ui" }
 anyhow.workspace = true
 collections.workspace = true
+context_server.workspace = true
 db.workspace = true
+fs.workspace = true
 gpui.workspace = true
+language.workspace = true
 menu.workspace = true
+project.workspace = true
 prompt_editor = { path = "../prompt_editor" }
 prompt_studio = { path = "../prompt_studio" }
 serde.workspace = true

@@ -1,69 +1,19 @@
 use gpui::{
-    App, Context, Entity, EventEmitter, FocusHandle, Focusable, Render, Window, DismissEvent,
-    SharedString, WeakEntity, Task, ClickEvent, Styled, InteractiveElement, AnyView,
+    App, Context, Entity, EventEmitter, FocusHandle, Focusable, Render, Window,
+    SharedString, WeakEntity, Task, ClickEvent, Styled, InteractiveElement,
 };
 use prompt_studio::{PromptId, PromptStore, LlmService, EnhancementVariant, PromptStoreEvent};
 use ui::prelude::*;
-use ui::{Modal, ModalHeader, Section, Tooltip};
-use workspace::ModalView;
+use ui::Tooltip;
 use workspace::{Item, Workspace};
 use editor::{Editor, EditorEvent};
 use language::{Buffer, BufferEvent};
 use util::ResultExt;
 use std::time::Duration;
 use std::sync::Arc;
-use language_model::{LanguageModel, LanguageModelProvider, LanguageModelRegistry, ConfigurationViewTargetAgent};
+use language_model::{LanguageModel, LanguageModelRegistry};
 use language_models::AllLanguageModelSettings;
 use settings::Settings;
-
-/// A modal wrapper for displaying a provider's configuration view
-pub struct ProviderConfigurationModal {
-    configuration_view: AnyView,
-    focus_handle: FocusHandle,
-}
-
-impl ProviderConfigurationModal {
-    pub fn new(configuration_view: AnyView, cx: &mut App) -> Self {
-        Self {
-            configuration_view,
-            focus_handle: cx.focus_handle(),
-        }
-    }
-}
-
-impl Focusable for ProviderConfigurationModal {
-    fn focus_handle(&self, _cx: &App) -> FocusHandle {
-        self.focus_handle.clone()
-    }
-}
-
-impl Render for ProviderConfigurationModal {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        v_flex()
-            .w(rems(36.0))
-            .bg(cx.theme().colors().elevated_surface_background)
-            .border_1()
-            .border_color(cx.theme().colors().border)
-            .rounded_md()
-            .shadow_lg()
-            .child(
-                Modal::new("provider-configuration", None)
-                    .header(
-                        ModalHeader::new()
-                            .headline("Configure API Key")
-                            .show_dismiss_button(true)
-                    )
-                    .child(
-                        Section::new()
-                            .child(self.configuration_view.clone())
-                    )
-            )
-    }
-}
-
-impl EventEmitter<DismissEvent> for ProviderConfigurationModal {}
-
-impl ModalView for ProviderConfigurationModal {}
 
 pub struct PromptEditor {
     workspace: WeakEntity<Workspace>,
@@ -139,10 +89,20 @@ impl PromptEditor {
             }
         }).detach();
 
-        let selected_model = LanguageModelRegistry::global(cx)
-            .read(cx)
-            .default_model()
-            .map(|configured| configured.model);
+        let selected_model = prompt_store.read(cx).vault().config.default_model.as_ref()
+            .and_then(|full_id| {
+                let registry = LanguageModelRegistry::global(cx).read(cx);
+                registry.available_models(cx).find(|model| {
+                    let id = format!("{}/{}", model.provider_id().0, model.id().0);
+                    &id == full_id
+                })
+            })
+            .or_else(|| {
+                LanguageModelRegistry::global(cx)
+                    .read(cx)
+                    .default_model()
+                    .map(|configured| configured.model)
+            });
 
         Self {
             workspace,
@@ -233,8 +193,15 @@ impl PromptEditor {
     }
 
     fn set_selected_model(&mut self, model: Arc<dyn LanguageModel>, cx: &mut Context<Self>) {
-        log::info!("Selected model changed to: {} (provider: {})", model.name().0, model.provider_id().0);
+        let full_id = format!("{}/{}", model.provider_id().0, model.id().0);
+        log::info!("Selected model changed to: {} (id: {})", model.name().0, full_id);
+        
         self.selected_model = Some(model);
+        
+        self.prompt_store.update(cx, |store, cx| {
+            store.update_default_model(full_id, cx).log_err();
+        });
+        
         cx.notify();
     }
 
@@ -243,31 +210,6 @@ impl PromptEditor {
             .as_ref()
             .map(|m| m.name().0.to_string())
             .unwrap_or_else(|| "Default".to_string())
-    }
-
-    fn selected_model_provider(&self, cx: &App) -> Option<Arc<dyn LanguageModelProvider>> {
-        self.selected_model.as_ref().and_then(|model| {
-            LanguageModelRegistry::global(cx)
-                .read(cx)
-                .provider(&model.provider_id())
-        })
-    }
-
-    fn open_provider_configuration(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(provider) = self.selected_model_provider(cx) {
-            let configuration_view = provider.configuration_view(
-                ConfigurationViewTargetAgent::ZedAgent,
-                window,
-                cx,
-            );
-            self.workspace
-                .update(cx, |workspace, cx| {
-                    workspace.toggle_modal(window, cx, |_window, cx| {
-                        ProviderConfigurationModal::new(configuration_view, cx)
-                    });
-                })
-                .log_err();
-        }
     }
 
     fn start_name_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -652,28 +594,29 @@ impl Render for PromptEditor {
                                     .menu(move |window, cx| {
                                         let this = this.clone();
                                         let models = this.clone().upgrade().map(|e| e.read(cx).available_models(cx)).unwrap_or_default();
-                                        Some(ui::ContextMenu::build(window, cx, move |menu, _window, _cx| {
-                                            models.iter().fold(menu, |menu, model| {
-                                                let model_clone = model.clone();
-                                                let this_weak = this.clone();
-                                                menu.entry(model.name().0.to_string(), None, move |_, cx| {
-                                                    this_weak.update(cx, |this, cx| {
-                                                        this.set_selected_model(model_clone.clone(), cx);
-                                                    }).log_err();
-                                                })
-                                            })
+                                        
+                                        let mut models_by_provider: std::collections::BTreeMap<String, Vec<Arc<dyn LanguageModel>>> = std::collections::BTreeMap::new();
+                                        for model in models {
+                                            models_by_provider.entry(model.provider_name().0.to_string()).or_default().push(model);
+                                        }
+
+                                        Some(ui::ContextMenu::build(window, cx, move |mut menu, _window, _cx| {
+                                            for (provider_name, models) in models_by_provider {
+                                                menu = menu.header(provider_name);
+                                                for model in models {
+                                                    let model_clone = model.clone();
+                                                    let this_weak = this.clone();
+                                                    menu = menu.entry(model.name().0.to_string(), None, move |_, cx| {
+                                                        this_weak.update(cx, |this, cx| {
+                                                            this.set_selected_model(model_clone.clone(), cx);
+                                                        }).log_err();
+                                                    });
+                                                }
+                                            }
+                                            menu
                                         }))
                                     })
                             })
-                            .child(
-                                IconButton::new("configure-provider", IconName::Settings)
-                                    .icon_size(IconSize::Small)
-                                    .tooltip(Tooltip::text("Configure API Key"))
-                                    .disabled(self.is_processing)
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        this.open_provider_configuration(window, cx);
-                                    }))
-                            )
                             .child({
                                 ui::PopoverMenu::new("enhance-menu")
                                     .trigger(Button::new("enhance", "Enhance").disabled(self.is_processing))

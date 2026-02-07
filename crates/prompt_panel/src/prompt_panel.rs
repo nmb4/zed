@@ -13,6 +13,12 @@ use util::ResultExt;
 
 actions!(prompt_panel, [ToggleFocus, NewPrompt]);
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PromptPanelView {
+    Prompts,
+    Settings,
+}
+
 pub fn init(cx: &mut App) {
     cx.observe_new(|workspace: &mut Workspace, _window, _cx| {
         workspace.register_action(|workspace, _: &ToggleFocus, window, cx| {
@@ -40,6 +46,8 @@ pub struct PromptPanel {
     width: Option<Pixels>,
     show_archived: bool,
     context_menu: Option<(Entity<ContextMenu>, Point<Pixels>, Subscription)>,
+    active_view: PromptPanelView,
+    configuration: Option<Entity<agent_ui::AgentConfiguration>>,
 }
 
 impl PromptPanel {
@@ -104,6 +112,8 @@ impl PromptPanel {
                 width: None,
                 show_archived: false,
                 context_menu: None,
+                active_view: PromptPanelView::Prompts,
+                configuration: None,
             }
         });
 
@@ -117,6 +127,41 @@ impl PromptPanel {
         workspace.update_in(&mut cx, |workspace, window, cx| {
             Self::new(workspace, window, cx)
         })
+    }
+
+    fn set_active_view(&mut self, view: PromptPanelView, window: &mut Window, cx: &mut Context<Self>) {
+        if self.active_view == view {
+            return;
+        }
+
+        self.active_view = view;
+        if view == PromptPanelView::Settings && self.configuration.is_none() {
+            if let Some(workspace) = self.workspace.upgrade() {
+                let project = workspace.read(cx).project().clone();
+                let fs = workspace.read(cx).app_state().fs.clone();
+                let language_registry = workspace.read(cx).app_state().languages.clone();
+                let context_server_registry = cx.new(|cx| {
+                    agent::ContextServerRegistry::new(project.read(cx).context_server_store(), cx)
+                });
+
+                self.configuration = Some(cx.new(|cx| {
+                    let agent_server_store = project.read(cx).agent_server_store().clone();
+                    let context_server_store = project.read(cx).context_server_store();
+
+                    agent_ui::AgentConfiguration::new(
+                        fs,
+                        agent_server_store,
+                        context_server_store,
+                        context_server_registry,
+                        language_registry,
+                        self.workspace.clone(),
+                        window,
+                        cx,
+                    )
+                }));
+            }
+        }
+        cx.notify();
     }
 
     fn init_vault(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
@@ -413,8 +458,8 @@ impl Focusable for PromptPanel {
     }
 }
 
-impl Render for PromptPanel {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+impl PromptPanel {
+    fn render_prompts(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let (root_prompts, archived_prompts) = if let Some(store) = &self.prompt_store {
             let store = store.read(cx);
             let root = store.root_prompts().into_iter()
@@ -433,70 +478,108 @@ impl Render for PromptPanel {
         let prompt_store_exists = self.prompt_store.is_some();
 
         v_flex()
+            .id("prompts-container")
+            .flex_grow()
+            .overflow_scroll()
+            .when(prompt_store_exists, |this| {
+                this.children(root_prompts.into_iter().map(|prompt| {
+                    self.render_prompt(&prompt, 0, cx)
+                }))
+                .child(
+                    v_flex()
+                        .mt_4()
+                        .child(
+                            ListItem::new("archived-header")
+                                .child(
+                                    h_flex()
+                                        .gap_2()
+                                        .child(Icon::new(if self.show_archived { IconName::ChevronDown } else { IconName::ChevronRight }))
+                                        .child(Label::new("Archived").size(LabelSize::Small))
+                                )
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.show_archived = !this.show_archived;
+                                    cx.notify();
+                                }))
+                        )
+                        .when(self.show_archived, |this| {
+                            this.children(archived_prompts.into_iter().map(|prompt| {
+                                self.render_prompt(&prompt, 0, cx)
+                            }))
+                        })
+                )
+            })
+            .when(!prompt_store_exists, |this| {
+                this.p_4().child(
+                    v_flex()
+                        .gap_2()
+                        .child(Label::new("No vault detected in this project.").size(LabelSize::XSmall))
+                        .child(
+                            Button::new("init-vault", "Initialize Vault")
+                                .on_click(cx.listener(|this, _event, window, cx| {
+                                    this.init_vault(window, cx);
+                                }))
+                        )
+                )
+            })
+    }
+
+    fn render_settings(&self, _cx: &mut Context<Self>) -> impl IntoElement {
+        if let Some(configuration) = &self.configuration {
+            configuration.clone().into_any_element()
+        } else {
+            div().p_4().child(Label::new("Loading settings...")).into_any_element()
+        }
+    }
+}
+
+impl Render for PromptPanel {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        v_flex()
             .size_full()
             .track_focus(&self.focus_handle)
             .bg(cx.theme().colors().panel_background)
             .child(
                 h_flex()
                     .p_2()
-                    .justify_between()
-                    .child(Label::new("Prompts").size(LabelSize::Small))
+                    .gap_1()
+                    .border_b_1()
+                    .border_color(cx.theme().colors().border)
                     .child(
-                        IconButton::new("add-prompt", IconName::Plus)
+                        Button::new("prompts-view", "Prompts")
+                            .style(if self.active_view == PromptPanelView::Prompts { ButtonStyle::Filled } else { ButtonStyle::Subtle })
+                            .label_size(LabelSize::XSmall)
                             .on_click(cx.listener(|this, _, window, cx| {
-                                if let Some(workspace_handle) = this.workspace.upgrade() {
-                                    workspace_handle.update(cx, |workspace, cx| {
-                                        this.add_new_prompt(workspace, window, cx);
-                                    });
-                                }
+                                this.set_active_view(PromptPanelView::Prompts, window, cx);
                             }))
                     )
+                    .child(
+                        Button::new("settings-view", "Settings")
+                            .style(if self.active_view == PromptPanelView::Settings { ButtonStyle::Filled } else { ButtonStyle::Subtle })
+                            .label_size(LabelSize::XSmall)
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.set_active_view(PromptPanelView::Settings, window, cx);
+                            }))
+                    )
+                    .child(div().flex_grow())
+                    .when(self.active_view == PromptPanelView::Prompts, |this| {
+                        this.child(
+                            IconButton::new("add-prompt", IconName::Plus)
+                                .icon_size(IconSize::Small)
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    if let Some(workspace_handle) = this.workspace.upgrade() {
+                                        workspace_handle.update(cx, |workspace, cx| {
+                                            this.add_new_prompt(workspace, window, cx);
+                                        });
+                                    }
+                                }))
+                        )
+                    })
             )
             .child(
-                div()
-                    .id("prompts-container")
-                    .flex_grow()
-                    .overflow_scroll()
-                    .when(prompt_store_exists, |this| {
-                        this.children(root_prompts.into_iter().map(|prompt| {
-                            self.render_prompt(&prompt, 0, cx)
-                        }))
-                        .child(
-                            v_flex()
-                                .mt_4()
-                                .child(
-                                    ListItem::new("archived-header")
-                                        .child(
-                                            h_flex()
-                                                .gap_2()
-                                                .child(Icon::new(if self.show_archived { IconName::ChevronDown } else { IconName::ChevronRight }))
-                                                .child(Label::new("Archived").size(LabelSize::Small))
-                                        )
-                                        .on_click(cx.listener(|this, _, _, cx| {
-                                            this.show_archived = !this.show_archived;
-                                            cx.notify();
-                                        }))
-                                )
-                                .when(self.show_archived, |this| {
-                                    this.children(archived_prompts.into_iter().map(|prompt| {
-                                        self.render_prompt(&prompt, 0, cx)
-                                    }))
-                                })
-                        )
-                    })
-                    .when(!prompt_store_exists, |this| {
-                        this.p_4().child(
-                            v_flex()
-                                .gap_2()
-                                .child(Label::new("No vault detected in this project.").size(LabelSize::XSmall))
-                                .child(
-                                    Button::new("init-vault", "Initialize Vault")
-                                        .on_click(cx.listener(|this, _event, window, cx| {
-                                            this.init_vault(window, cx);
-                                        }))
-                                )
-                        )
-                    })
+                match self.active_view {
+                    PromptPanelView::Prompts => self.render_prompts(window, cx).into_any_element(),
+                    PromptPanelView::Settings => self.render_settings(cx).into_any_element(),
+                }
             )
             .children(self.context_menu.as_ref().map(|(menu, position, _)| {
                 deferred(
